@@ -222,3 +222,15 @@ It swaps them for **Glamo Home Cheog** / **Cheog, Shimla** in site settings, SEO
 - **Settings → Booking**: check-in/out times, children free under age, policy text, booking notification email.
 - `.env`: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (see `.env.example`). Webhook URL: `https://YOUR-DOMAIN/api/razorpay/webhook` (events `payment.captured`, `order.paid`, `payment.failed`). Turn on **automatic capture** in Razorpay (Settings → Payment capture).
 - Content update for an existing site: `npm run update-content` (`-- --dry` to preview).
+
+### Booking emails
+- When a payment succeeds (from the guest’s browser **or** Razorpay’s webhook, whichever arrives first) the booking is confirmed exactly once, and two emails go out: the guest’s confirmation, and an alert to **Settings → Booking → “Email new bookings to”** (falls back to Contact → reservations email). The alert has the booking code, guest name, phone, email, room, dates, nights, guests, amount and the Razorpay payment ID.
+- An email problem never fails or undoes a booking. It is logged as `[mail] FAILED …` — see `pm2 logs resort`.
+- **Settings → Email check → Send test email** (Super Admin) sends one message to the alert address and shows the mail server’s answer.
+
+### Razorpay webhook setup (once for test keys, again for live keys)
+1. Razorpay Dashboard → switch to **Test Mode** (or Live) → **Account & Settings → Webhooks → + Add New Webhook**.
+2. Webhook URL: `https://glamohomecheog.com/api/razorpay/webhook`
+3. Secret: any long random string → put the same value in `.env` as `RAZORPAY_WEBHOOK_SECRET`, then `pm2 restart resort --update-env`.
+4. Active events: `payment.captured`, `order.paid`, `payment.failed`. Save.
+5. Test-mode and live-mode webhooks are separate — add it again after switching to live keys.

@@ -112,7 +112,7 @@ export function BookingFlow(p: Props) {
   const [accept, setAccept] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   const [paying, setPaying] = useState(false);
-  const [pending, setPending] = useState<{ sig: string; code: string; order: Record<string, unknown> } | null>(null);
+  const [pending, setPending] = useState<{ sig: string; code: string; order: Record<string, unknown>; at: number } | null>(null);
 
   // load prices / availability for the two visible months
   const load = useCallback(async () => {
@@ -199,13 +199,18 @@ export function BookingFlow(p: Props) {
     try {
       const body = { roomId, checkIn, checkOut, adults, childAges, ...form, acceptPolicy: true, replaceCode: pending?.code };
       const sig = JSON.stringify({ roomId, checkIn, checkOut, adults, childAges, email: form.email });
-      let order = pending?.sig === sig ? pending.order : null;
+      // Reuse the open payment only while its 15-minute hold is surely still running; after that start a fresh hold
+      // (the old one is released via replaceCode) so the dates are re-checked and can't be double-booked.
+      let order = pending?.sig === sig && Date.now() - pending.at < 12 * 60_000 ? pending.order : null;
       if (!order) {
         const r = await fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const j = await r.json();
-        if (!r.ok) throw new Error(j.message || 'Could not start the booking.');
+        if (!r.ok) {
+          if (r.status === 409) load(); // dates were just taken — refresh the calendar
+          throw new Error(j.message || 'Could not start the booking.');
+        }
         order = j;
-        setPending({ sig, code: j.code, order: j });
+        setPending({ sig, code: j.code, order: j, at: Date.now() });
         load();
       }
       await loadCheckout();

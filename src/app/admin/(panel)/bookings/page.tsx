@@ -11,7 +11,7 @@ import { STATUS_TONE } from '@/lib/booking-ui';
 
 export const dynamic = 'force-dynamic';
 
-const VIEWS = { upcoming: 'Upcoming stays', past: 'Past stays', pending: 'Awaiting payment', cancelled: 'Cancelled', all: 'All' } as const;
+const VIEWS = { upcoming: 'Upcoming stays', confirmed: 'Confirmed', pending: 'Pending (paying now)', expired: 'Expired', failed: 'Failed', cancelled: 'Cancelled', past: 'Past stays', all: 'All' } as const;
 type View = keyof typeof VIEWS;
 
 const d = (x: Date) => x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC' });
@@ -25,7 +25,10 @@ export default async function BookingsPage({ searchParams }: { searchParams: { v
   const where: Prisma.BookingWhereInput = {
     ...(view === 'upcoming' ? { status: 'CONFIRMED', checkOut: { gte: today } } : {}),
     ...(view === 'past' ? { status: 'CONFIRMED', checkOut: { lt: today } } : {}),
-    ...(view === 'pending' ? { status: { in: ['PENDING', 'EXPIRED', 'FAILED'] } } : {}),
+    ...(view === 'confirmed' ? { status: 'CONFIRMED' } : {}),
+    ...(view === 'pending' ? { status: 'PENDING' } : {}),
+    ...(view === 'expired' ? { status: 'EXPIRED' } : {}),
+    ...(view === 'failed' ? { status: 'FAILED' } : {}),
     ...(view === 'cancelled' ? { status: 'CANCELLED' } : {}),
     ...(q ? { OR: [{ code: { contains: q.toUpperCase() } }, { name: { contains: q } }, { email: { contains: q.toLowerCase() } }, { phone: { contains: q } }] } : {}),
   };
@@ -40,7 +43,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: { v
     <>
       <PageHeader
         title="Bookings"
-        description="Every booking made on the website (paid by Razorpay) and the ones you add yourself."
+        description="Every booking made on the website (paid by Razorpay) and the ones you add yourself. “Upcoming stays” is sorted by check-in date; every other view shows the newest booking first."
         actions={<Link href="/admin/bookings/new" className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800"><Plus className="h-4 w-4" /> Add booking</Link>}
       />
       {!rz.configured && (
@@ -70,7 +73,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: { v
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {rows.map((b) => (
                   <tr key={b.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
-                    <td className="px-4 py-3 font-mono"><Link href={`/admin/bookings/${b.id}`} className="text-emerald-700 underline">{b.code}</Link></td>
+                    <td className="px-4 py-3"><Link href={`/admin/bookings/${b.id}`} className="font-mono text-emerald-700 underline">{b.code}</Link><span className="block text-xs text-zinc-500">booked {b.createdAt.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</span></td>
                     <td className="px-4 py-3">{b.name}<span className="block text-xs text-zinc-500">{b.phone}</span></td>
                     <td className="px-4 py-3">{b.room.name}</td>
                     <td className="px-4 py-3">{d(b.checkIn)} → {d(b.checkOut)}<span className="block text-xs text-zinc-500">{b.nights} night{b.nights > 1 ? 's' : ''}</span></td>

@@ -210,26 +210,33 @@ export async function expireStale() {
 
 /**
  * Called after a successful payment (from the browser and from Razorpay's webhook — whichever comes first).
- * Safe to call twice. Returns the booking and whether it was newly confirmed.
+ * Safe to call twice, even at the same moment: the switch to CONFIRMED is a single conditional UPDATE, so only
+ * one caller can ever get `newlyConfirmed: true` (and only that one sends the emails).
  */
 export async function confirmPaid(orderId: string, paymentId: string): Promise<{ booking: Booking; newlyConfirmed: boolean } | null> {
   const b = await prisma.booking.findUnique({ where: { razorpayOrderId: orderId } });
   if (!b) return null;
   if (b.status === 'CONFIRMED') return { booking: b, newlyConfirmed: false };
-  // Paid after the hold ran out and someone else took the dates? Still confirm (the guest has paid) but flag it.
+  const won = await prisma.booking.updateMany({
+    where: { id: b.id, status: { not: 'CONFIRMED' } },
+    data: { status: 'CONFIRMED', paidAt: new Date(), holdUntil: null, ...(paymentId ? { razorpayPaymentId: paymentId } : {}) },
+  });
+  if (won.count !== 1) {
+    // the other call (browser or webhook) confirmed it a moment earlier
+    return { booking: await prisma.booking.findUniqueOrThrow({ where: { id: b.id } }), newlyConfirmed: false };
+  }
+  // Paid after the hold ran out (or after the booking was cancelled) and someone else took the dates?
+  // Still confirmed — the guest has paid — but flagged so you can contact them.
   const occ = await occupancy(prisma, b.roomId, b.checkIn, b.checkOut, b.id);
   const room = await prisma.room.findUnique({ where: { id: b.roomId } });
   const clash = [...occ.values()].some((v) => v >= Math.max(1, room?.units || 1));
-  const booking = await prisma.booking.update({
-    where: { id: b.id },
-    data: {
-      status: 'CONFIRMED',
-      razorpayPaymentId: paymentId,
-      paidAt: new Date(),
-      holdUntil: null,
-      ...(clash ? { adminNote: `${b.adminNote ? `${b.adminNote}\n` : ''}⚠ Paid after the 15-minute hold ended and these dates overlap another booking — please contact the guest.` } : {}),
-    },
-  });
+  const warnings = [
+    clash ? '⚠ Paid after the 15-minute hold ended and these dates overlap another booking — please contact the guest.' : '',
+    b.status === 'CANCELLED' ? '⚠ This booking had been cancelled, but the guest paid for it afterwards — please check.' : '',
+  ].filter(Boolean);
+  const booking = warnings.length
+    ? await prisma.booking.update({ where: { id: b.id }, data: { adminNote: [b.adminNote, ...warnings].filter(Boolean).join('\n') } })
+    : await prisma.booking.findUniqueOrThrow({ where: { id: b.id } });
   return { booking, newlyConfirmed: true };
 }
 

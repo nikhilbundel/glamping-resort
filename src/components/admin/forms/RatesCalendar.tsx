@@ -5,17 +5,18 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, Lock, LockOpen, RotateCcw, Tag } from 'lucide-react';
 import { Btn, Card, Input, Label, Select } from '@/components/admin/ui';
-import { loadRatesMonth, setRates, type AdminDay } from '@/app/admin/_actions/bookings';
+import { loadRatesMonth, setRates, type AdminDay, type AdminStay } from '@/app/admin/_actions/bookings';
 import { cn } from '@/lib/utils';
 import { RoomGuestsCard, type RoomGuests } from './RoomGuestsCard';
 
 const monthLabel = (y: number, m: number) => new Date(Date.UTC(y, m, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortDay = (k: string) => new Date(`${k}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const dkey = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
 export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { rooms: { id: string; name: string }[]; initialRoom: string; today: string; childFreeAge: number }) {
   const [roomId, setRoomId] = useState(initialRoom);
   const [cur, setCur] = useState({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 });
-  const [data, setData] = useState<{ days: AdminDay[]; units: number; basePrice: number | null; name: string; guests: RoomGuests } | null>(null);
+  const [data, setData] = useState<{ days: AdminDay[]; stays: AdminStay[]; units: number; basePrice: number | null; name: string; guests: RoomGuests } | null>(null);
   const [sel, setSel] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [price, setPrice] = useState('');
@@ -102,8 +103,13 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
                         )}
                       >
                         <span className="font-medium">{i + 1}</span>
+                        {!!d?.stays.length && (
+                          <span className="mt-0.5 w-full truncate text-[10px] font-medium leading-tight text-sky-800 dark:text-sky-300" data-testid="night-guest">
+                            {d.stays.length > 1 ? `${d.stays.length} bookings` : `${d.stays[0].name.split(' ')[0]} · ${d.stays[0].code.replace(/^GHC-/, '')}`}
+                          </span>
+                        )}
                         {d && (d.closed ? <span className="mt-auto text-[10px] font-medium uppercase text-zinc-500">Closed</span> : <span className={cn('mt-auto', d.custom ? 'font-semibold text-emerald-700' : 'text-zinc-500')}>{d.price != null ? `₹${d.price.toLocaleString('en-IN')}` : '—'}</span>)}
-                        {!!d?.booked && <span className="absolute right-1 top-1 rounded bg-sky-600 px-1 text-[9px] font-semibold text-white">{data && data.units > 1 ? `${d.booked}/${data.units}` : 'BOOKED'}</span>}
+                        {!!d?.booked && <span className={cn('absolute right-1 top-1 rounded px-1 text-[9px] font-semibold text-white', d.stays.every((x) => x.pending) ? 'bg-amber-500' : 'bg-sky-600')}>{data && data.units > 1 ? `${d.booked}/${data.units}` : d.stays.every((x) => x.pending) ? 'PAYING' : 'BOOKED'}</span>}
                       </button>
                     );
                   })}
@@ -113,7 +119,24 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
           })}
         </div>
         <div className="mt-4 flex flex-wrap gap-4 text-xs text-zinc-500">
-          <span><b className="text-emerald-700">₹ green</b> = your price for that night</span><span>grey ₹ = normal price{data?.basePrice != null ? ` (₹${data.basePrice.toLocaleString('en-IN')})` : ' (not set!)'}</span><span className="rounded bg-sky-600 px-1 text-white">BOOKED</span><span>grey box = closed</span>
+          <span><b className="text-emerald-700">₹ green</b> = your price for that night</span><span>grey ₹ = normal price{data?.basePrice != null ? ` (₹${data.basePrice.toLocaleString('en-IN')})` : ' (not set!)'}</span><span className="rounded bg-sky-600 px-1 text-white">BOOKED</span><span className="rounded bg-amber-500 px-1 text-white">PAYING</span><span>= guest is paying now (held 15 min)</span><span>grey box = closed</span>
+        </div>
+        <div className="mt-5 border-t border-zinc-200 pt-4 dark:border-zinc-800" data-testid="month-bookings">
+          <p className="mb-2 text-sm font-medium">Bookings in these two months{data ? ` — ${data.name}` : ''}</p>
+          {data?.stays.length ? (
+            <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+              {data.stays.map((b) => (
+                <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5">
+                  <Link href={`/admin/bookings/${b.id}`} className="font-mono text-emerald-700 underline">{b.code}</Link>
+                  <span className="font-medium">{b.name}</span>
+                  <span className="text-zinc-500">{shortDay(b.checkIn)} → {shortDay(b.checkOut)} · {b.nights} night{b.nights > 1 ? 's' : ''}</span>
+                  {b.pending ? <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-900">paying now</span> : b.source === 'admin' ? <span className="rounded bg-zinc-100 px-1.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">added by admin</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-zinc-500">No bookings yet — every open night is free.</p>
+          )}
         </div>
       </Card>
       {data && <RoomGuestsCard roomId={roomId} roomName={data.name} guests={data.guests} childFreeAge={childFreeAge} onSaved={load} />}

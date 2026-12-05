@@ -81,7 +81,8 @@ export async function createManualBooking(values: z.input<typeof manual>) {
   });
 }
 
-export type AdminDay = { date: string; price: number | null; custom: boolean; closed: boolean; booked: number; guests: string[] };
+export type AdminDay = { date: string; price: number | null; custom: boolean; closed: boolean; booked: number; guests: string[]; stays: { id: string; code: string; name: string; pending: boolean }[] };
+export type AdminStay = { id: string; code: string; name: string; checkIn: string; checkOut: string; nights: number; status: string; pending: boolean; source: string };
 
 /** Month view for Rates & availability. */
 export async function loadRatesMonth(roomId: string, month: string) {
@@ -93,7 +94,7 @@ export async function loadRatesMonth(roomId: string, month: string) {
     const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 2, 1));
     const [rates, bookings] = await Promise.all([
       prisma.roomRate.findMany({ where: { roomId, date: { gte: from, lt: to } } }),
-      prisma.booking.findMany({ where: { roomId, checkIn: { lt: to }, checkOut: { gt: from }, OR: [{ status: 'CONFIRMED' }, { status: 'PENDING', holdUntil: { gt: new Date() } }] }, select: { checkIn: true, checkOut: true, name: true, code: true, status: true } }),
+      prisma.booking.findMany({ where: { roomId, checkIn: { lt: to }, checkOut: { gt: from }, OR: [{ status: 'CONFIRMED' }, { status: 'PENDING', holdUntil: { gt: new Date() } }] }, select: { id: true, checkIn: true, checkOut: true, nights: true, name: true, code: true, status: true, source: true }, orderBy: { checkIn: 'asc' } }),
     ]);
     const rateMap = new Map(rates.map((r) => [dayKey(r.date), r]));
     const days: AdminDay[] = [];
@@ -101,10 +102,12 @@ export async function loadRatesMonth(roomId: string, month: string) {
       const k = dayKey(d);
       const r = rateMap.get(k);
       const here = bookings.filter((b) => b.checkIn <= d && b.checkOut > d);
-      days.push({ date: k, price: r?.price ?? room.basePrice ?? null, custom: r?.price != null, closed: !!r?.closed, booked: here.length, guests: here.map((b) => `${b.name} (${b.code}${b.status === 'PENDING' ? ', paying now' : ''})`) });
+      days.push({ date: k, price: r?.price ?? room.basePrice ?? null, custom: r?.price != null, closed: !!r?.closed, booked: here.length, guests: here.map((b) => `${b.name} (${b.code}${b.status === 'PENDING' ? ', paying now' : ''})`), stays: here.map((b) => ({ id: b.id, code: b.code, name: b.name, pending: b.status === 'PENDING' })) });
     }
+    const stays: AdminStay[] = bookings.map((b) => ({ id: b.id, code: b.code, name: b.name, checkIn: dayKey(b.checkIn), checkOut: dayKey(b.checkOut), nights: b.nights, status: b.status, pending: b.status === 'PENDING', source: b.source }));
     return {
       days,
+      stays,
       units: room.units,
       basePrice: room.basePrice,
       name: room.name,

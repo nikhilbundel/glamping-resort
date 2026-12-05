@@ -4,10 +4,20 @@ import { prisma } from '@/lib/db';
 import { requirePageUser } from '@/lib/auth';
 import { Card, PageHeader, Badge } from '@/components/admin/ui';
 import { formatDate } from '@/lib/utils';
+import { expireStale, formatINR, todayIST } from '@/lib/booking';
+import { STATUS_TONE } from '@/lib/booking-ui';
+
+const day = (x: Date) => x.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 export default async function Dashboard({ searchParams }: { searchParams: { denied?: string } }) {
   const user = await requirePageUser();
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+  await expireStale();
+  const today = todayIST();
+  const [checkIns, newBookings] = await Promise.all([
+    prisma.booking.findMany({ where: { status: 'CONFIRMED', checkIn: { gte: today } }, include: { room: true }, orderBy: [{ checkIn: 'asc' }, { createdAt: 'asc' }], take: 8 }),
+    prisma.booking.findMany({ where: { status: { in: ['CONFIRMED', 'PENDING', 'CANCELLED'] } }, include: { room: true }, orderBy: { createdAt: 'desc' }, take: 6 }),
+  ]);
   const [enqWeek, enqNew, posts, rooms, subs, latest, activity] = await Promise.all([
     prisma.enquiry.count({ where: { createdAt: { gte: weekAgo } } }),
     prisma.enquiry.count({ where: { status: 'NEW' } }),
@@ -46,6 +56,48 @@ export default async function Dashboard({ searchParams }: { searchParams: { deni
             {s.sub && <p className="mt-1 text-xs text-zinc-500">{s.sub}</p>}
           </Link>
         ))}
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2" data-testid="dash-bookings">
+        <Card title="Upcoming check-ins" actions={<Link href="/admin/bookings?view=upcoming" className="text-sm text-emerald-700">All bookings</Link>}>
+          {checkIns.length ? (
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {checkIns.map((b) => (
+                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      <span className={b.checkIn.getTime() === today.getTime() ? 'mr-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-xs text-white' : 'mr-1.5 text-zinc-500'}>{b.checkIn.getTime() === today.getTime() ? 'Today' : day(b.checkIn)}</span>
+                      {b.name}
+                    </p>
+                    <p className="text-xs text-zinc-500">{b.room.name} · {b.nights} night{b.nights > 1 ? 's' : ''} · {b.adults}{b.children ? ` + ${b.children}` : ''} guests · {b.phone}</p>
+                  </div>
+                  <Link href={`/admin/bookings/${b.id}`} className="font-mono text-xs text-emerald-700 underline">{b.code}</Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-zinc-500">No upcoming check-ins.</p>
+          )}
+        </Card>
+        <Card title="Latest bookings" actions={<Link href="/admin/bookings?view=all" className="text-sm text-emerald-700">View all</Link>}>
+          {newBookings.length ? (
+            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {newBookings.map((b) => (
+                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium">{b.name} <span className="font-normal text-zinc-500">· {formatINR(b.amount)}</span></p>
+                    <p className="text-xs text-zinc-500">{b.room.name} · {day(b.checkIn)} → {day(b.checkOut)} · booked {b.createdAt.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={STATUS_TONE[b.status]}>{b.status.toLowerCase()}</Badge>
+                    <Link href={`/admin/bookings/${b.id}`} className="font-mono text-xs text-emerald-700 underline">{b.code}</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-zinc-500">No bookings yet.</p>
+          )}
+        </Card>
       </div>
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2" title="Latest enquiries" actions={<Link href="/admin/enquiries" className="text-sm text-emerald-700">View all</Link>}>
