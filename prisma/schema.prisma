@@ -252,6 +252,7 @@ model Booking {
   razorpayPaymentId String?
   paidAt            DateTime?
   adminNote         String?       @db.Text
+  invoices          Invoice[]
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
@@ -542,4 +543,45 @@ model Subscriber {
   email     String   @unique
   source    String?
   createdAt DateTime @default(now())
+}
+
+/// Invoices (Admin → Invoices). Amounts are in paise; prices include GST, which is split out on the invoice.
+/// Seller and buyer details are copied in at the moment of issue, so later edits never change an old invoice.
+model Invoice {
+  id         String    @id @default(cuid())
+  number     String    @unique // e.g. GHC/2026-27/0001
+  fy         String // Indian financial year, e.g. 2026-27
+  seq        Int // running number within the financial year
+  kind       String    @default("booking") // booking | manual
+  bookingId  String?
+  booking    Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  issuedAt   DateTime  @default(now())
+  status     String    @default("PAID") // PAID | DUE | VOID
+  billTo     Json // { name, email, phone, address, gstin }
+  seller     Json // business name, address, GSTIN … at the time of issue
+  lines      Json // [{ description, sac, qty, unit, amount, rate, taxable, cgst, sgst }]
+  total      Int // paise, including GST
+  taxable    Int // paise
+  cgst       Int // paise
+  sgst       Int // paise
+  gst        Boolean   @default(true) // false = plain invoice (no GSTIN set)
+  paymentRef String?
+  paidAt     DateTime?
+  notes      String?   @db.Text
+  emailedTo  String?
+  emailedAt  DateTime?
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([fy, seq])
+  @@index([bookingId])
+  @@index([issuedAt])
+}
+
+/// Last invoice number used in each financial year (keeps numbers sequential and unique).
+model InvoiceCounter {
+  fy        String   @id
+  last      Int      @default(0)
+  updatedAt DateTime @updatedAt
 }

@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, Lock, LockOpen, RotateCcw, Tag } from 'lucid
 import { Btn, Card, Input, Label, Select } from '@/components/admin/ui';
 import { loadRatesMonth, setRates, type AdminDay, type AdminStay } from '@/app/admin/_actions/bookings';
 import { cn } from '@/lib/utils';
+import { HOLD_MINUTES } from '@/lib/booking-constants';
 import { RoomGuestsCard, type RoomGuests } from './RoomGuestsCard';
 
 const monthLabel = (y: number, m: number) => new Date(Date.UTC(y, m, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -119,7 +120,7 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
           })}
         </div>
         <div className="mt-4 flex flex-wrap gap-4 text-xs text-zinc-500">
-          <span><b className="text-emerald-700">₹ green</b> = your price for that night</span><span>grey ₹ = normal price{data?.basePrice != null ? ` (₹${data.basePrice.toLocaleString('en-IN')})` : ' (not set!)'}</span><span className="rounded bg-sky-600 px-1 text-white">BOOKED</span><span className="rounded bg-amber-500 px-1 text-white">PAYING</span><span>= guest is paying now (held 15 min)</span><span>grey box = closed</span>
+          <span><b className="text-emerald-700">₹ green</b> = your price for that night</span><span>grey ₹ = normal price{data?.basePrice != null ? ` (₹${data.basePrice.toLocaleString('en-IN')})` : ' (not set!)'}</span><span className="rounded bg-sky-600 px-1 text-white">BOOKED</span><span className="rounded bg-amber-500 px-1 text-white">PAYING</span><span>= guest is paying now (held {HOLD_MINUTES} min)</span><span>grey box = closed</span>
         </div>
         <div className="mt-5 border-t border-zinc-200 pt-4 dark:border-zinc-800" data-testid="month-bookings">
           <p className="mb-2 text-sm font-medium">Bookings in these two months{data ? ` — ${data.name}` : ''}</p>

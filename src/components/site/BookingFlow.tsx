@@ -7,6 +7,7 @@ import type { ImageValue } from '@/lib/types';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { cn } from '@/lib/utils';
 import { guestCharges, guestLimits, occupancyError, occupancySummary } from '@/lib/pricing';
+import { CHECKOUT_TIMEOUT_SECONDS, holdText } from '@/lib/booking-constants';
 
 export type BookableRoom = {
   id: string;
@@ -199,9 +200,9 @@ export function BookingFlow(p: Props) {
     try {
       const body = { roomId, checkIn, checkOut, adults, childAges, ...form, acceptPolicy: true, replaceCode: pending?.code };
       const sig = JSON.stringify({ roomId, checkIn, checkOut, adults, childAges, email: form.email });
-      // Reuse the open payment only while its 15-minute hold is surely still running; after that start a fresh hold
-      // (the old one is released via replaceCode) so the dates are re-checked and can't be double-booked.
-      let order = pending?.sig === sig && Date.now() - pending.at < 12 * 60_000 ? pending.order : null;
+      // Every press of Pay starts a fresh hold (the previous unpaid one is released via replaceCode), so the
+      // Razorpay window (CHECKOUT_TIMEOUT_SECONDS) always closes before the dates are released.
+      let order: Record<string, unknown> | null = null;
       if (!order) {
         const r = await fetch('/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const j = await r.json();
@@ -224,12 +225,12 @@ export function BookingFlow(p: Props) {
         description: o.description,
         prefill: o.prefill,
         notes: { booking: o.code },
-        timeout: 600,
+        timeout: CHECKOUT_TIMEOUT_SECONDS,
         theme: { color: themeHex() },
         modal: {
           ondismiss: () => {
             setPaying(false);
-            setMsg({ tone: 'info', text: 'Payment window closed. Your dates are held for 15 minutes — press Pay again to finish.' });
+            setMsg({ tone: 'info', text: `Payment window closed. Your dates are held for ${holdText()} — press Pay again to finish.` });
           },
         },
         handler: async (resp: RzpResponse) => {

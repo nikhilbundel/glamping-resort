@@ -12,7 +12,7 @@ const nextConfig = {
   },
   experimental: {
     serverActions: { bodySizeLimit: '4mb' },
-    serverComponentsExternalPackages: ['sharp', 'sanitize-html', 'nodemailer', 'cloudinary'],
+    serverComponentsExternalPackages: ['sharp', 'sanitize-html', 'nodemailer', 'cloudinary', 'pdfkit'],
   },
   async headers() {
     return [

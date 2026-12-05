@@ -21,6 +21,7 @@ const NAV: NavGroup[] = [
     items: [
       { href: '/admin/bookings', label: 'Bookings', icon: 'CalendarCheck' },
       { href: '/admin/rates', label: 'Rates, guests & availability', icon: 'CalendarRange' },
+      { href: '/admin/invoices', label: 'Invoices', icon: 'ReceiptText' },
     ],
   },
   {

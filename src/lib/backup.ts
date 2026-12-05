@@ -34,7 +34,7 @@ export type Manifest = {
 type DmmfModel = (typeof Prisma.dmmf.datamodel.models)[number];
 const MODELS = Prisma.dmmf.datamodel.models as readonly DmmfModel[];
 const USERS = new Set(['User']);
-const CUSTOMERS = new Set(['Enquiry', 'Subscriber', 'Booking']); // guests' personal details
+const CUSTOMERS = new Set(['Enquiry', 'Subscriber', 'Booking', 'Invoice', 'InvoiceCounter']); // guests' personal details (invoice numbers travel with their invoices)
 const HISTORY = new Set(['ActivityLog', 'Revision']);
 
 const delegate = (name: string) => (prisma as unknown as Record<string, { findMany: (a?: unknown) => Promise<Record<string, unknown>[]>; createMany: (a: unknown) => Promise<unknown>; deleteMany: (a?: unknown) => Promise<unknown>; update: (a: unknown) => Promise<unknown> }>)[name.charAt(0).toLowerCase() + name.slice(1)];

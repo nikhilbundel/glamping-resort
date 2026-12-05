@@ -7,7 +7,8 @@ If your database was created with an older version, add each update below to you
 folder and apply it:
 
 ```bash
-cp -r prisma/updates/20261121120000_login_security prisma/migrations/
+cp -r prisma/updates/20261121120000_login_security prisma/migrations/   # skip any you already copied
+cp -r prisma/updates/20261205120000_invoices prisma/migrations/
 npx prisma migrate deploy      # VPS / production
 # or, on your laptop:  npx prisma migrate dev
 ```
@@ -15,3 +16,4 @@ npx prisma migrate deploy      # VPS / production
 | Update | What it adds |
 |---|---|
 | `20261121120000_login_security` | `User.sessionVersion` (sign out everywhere) and the `LoginAttempt` table (3 wrong passwords → 1 hour lock) |
+| `20261205120000_invoices` | The `Invoice` and `InvoiceCounter` tables (Admin → Invoices, PDF invoices on booking emails). New tables only — nothing existing is changed |

@@ -10,7 +10,8 @@ import { guestCharges, occupancyError } from './pricing';
  * so a stay from 10 → 12 occupies the nights of the 10th and 11th.
  */
 
-export const HOLD_MINUTES = 15; // a guest who opened the payment window keeps the dates this long
+import { HOLD_MINUTES, holdText } from './booking-constants';
+export { HOLD_MINUTES } from './booking-constants';
 
 export type BookingSettings = {
   mode: 'online' | 'external' | 'enquiry';
@@ -231,7 +232,7 @@ export async function confirmPaid(orderId: string, paymentId: string): Promise<{
   const room = await prisma.room.findUnique({ where: { id: b.roomId } });
   const clash = [...occ.values()].some((v) => v >= Math.max(1, room?.units || 1));
   const warnings = [
-    clash ? '⚠ Paid after the 15-minute hold ended and these dates overlap another booking — please contact the guest.' : '',
+    clash ? `⚠ Paid after the ${holdText()} hold ended and these dates overlap another booking — please contact the guest.` : '',
     b.status === 'CANCELLED' ? '⚠ This booking had been cancelled, but the guest paid for it afterwards — please check.' : '',
   ].filter(Boolean);
   const booking = warnings.length

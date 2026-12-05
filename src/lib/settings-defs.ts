@@ -162,6 +162,37 @@ export const SETTINGS_DEFS: SettingsDef[] = [
       { name: 'message', label: 'Message', type: 'textarea' },
     ],
   },
+  {
+    key: 'invoice',
+    label: 'Invoice',
+    description: 'Details printed on invoices (Admin → Invoices and the PDF attached to booking emails). Changes apply to new invoices only — issued invoices keep the details they were issued with.',
+    superAdminOnly: true,
+    fields: [
+      { name: '_hBiz', label: 'Your business', type: 'heading', help: 'Shown at the top of every invoice. Leave GSTIN empty if you don’t have one yet — the invoice is then a plain invoice without the GST split.' },
+      { name: 'legalName', label: 'Business / legal name', type: 'text', half: true, placeholder: 'e.g. Glamo Home Cheog' },
+      { name: 'gstin', label: 'GSTIN', type: 'text', half: true, placeholder: '02ABCDE1234F1Z5' },
+      { name: 'address', label: 'Address', type: 'textarea' },
+      { name: 'stateName', label: 'State', type: 'text', half: true },
+      { name: 'stateCode', label: 'State code', type: 'text', half: true },
+      { name: 'phone', label: 'Phone', type: 'text', half: true },
+      { name: 'email', label: 'Email', type: 'email', half: true },
+      { name: 'prefix', label: 'Invoice number prefix (e.g. GHC → GHC/2026-27/0001)', type: 'text', half: true },
+      { name: 'showLogo', label: 'Print the logo (Settings → General → Logo — dark)', type: 'boolean', half: true },
+      { name: '_hTax', label: 'GST', type: 'heading', help: 'Your prices include GST — the invoice works out the taxable value and splits the tax into CGST + SGST. Check the rates with your CA.' },
+      { name: 'gstMode', label: 'GST rate for room nights', type: 'select', options: [
+        { value: 'auto', label: 'By night price — lower rate up to the limit, higher rate above it' },
+        { value: 'fixed', label: 'One fixed rate for every night' },
+      ] },
+      { name: 'threshold', label: 'Limit per night (₹, before GST)', type: 'number', min: 0, max: 1000000, half: true, showIf: { field: 'gstMode', equals: ['auto', ''] } },
+      { name: 'lowRate', label: 'Rate up to the limit (%)', type: 'number', min: 0, max: 28, half: true, showIf: { field: 'gstMode', equals: ['auto', ''] } },
+      { name: 'highRate', label: 'Rate above the limit (%)', type: 'number', min: 0, max: 28, half: true, showIf: { field: 'gstMode', equals: ['auto', ''] } },
+      { name: 'fixedRate', label: 'Fixed rate (%)', type: 'number', min: 0, max: 28, half: true, showIf: { field: 'gstMode', equals: 'fixed' } },
+      { name: 'roomSac', label: 'SAC code for room nights', type: 'text', half: true },
+      { name: 'otherRate', label: 'Default rate for manual invoice items, e.g. café (%)', type: 'number', min: 0, max: 28, half: true },
+      { name: '_hPdf', label: 'Footer', type: 'heading' },
+      { name: 'footerNote', label: 'Note at the bottom of the invoice', type: 'textarea' },
+    ],
+  },
 ];
 
 export const SEO_FIELDS: Field[] = [
@@ -191,5 +222,10 @@ export const DEFAULT_SETTINGS: Record<string, Record<string, unknown>> = {
   analytics: { gaId: '', metaPixelId: '' },
   instagram: { handle: 'yourresort', profileUrl: 'https://instagram.com/', source: 'manual', accessToken: '' },
   maintenance: { enabled: false, heading: 'We’ll be right back', message: 'Our website is getting a little care. Please check back shortly.' },
+  invoice: {
+    legalName: '', gstin: '', address: '', stateName: 'Himachal Pradesh', stateCode: '02', phone: '', email: '', prefix: 'GHC', showLogo: true,
+    gstMode: 'auto', threshold: 7500, lowRate: 5, highRate: 18, fixedRate: 18, roomSac: '996311', otherRate: 5,
+    footerNote: 'This is a computer-generated invoice and does not need a signature.',
+  },
   seo: { titleTemplate: '%s | Glamo Home Cheog', defaultTitle: 'Glamo Home Cheog — Eco-luxury glamping in Cheog, Shimla', defaultDescription: 'A geodesic glamping dome, cosy Backwood Stays and a glass café in the forests of Cheog, Shimla. Book direct.', ogImage: null, twitterHandle: '', priceRange: '₹₹₹', noindexSite: false },
 };

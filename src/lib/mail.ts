@@ -32,7 +32,9 @@ export function mailStatus() {
 }
 
 /** Sends one email. Returns false when SMTP isn't set up; throws if the mail server refuses it. */
-export async function sendMail(opts: { to: string; subject: string; html: string; text?: string; replyTo?: string }) {
+export type MailAttachment = { filename: string; content: Buffer; contentType?: string };
+
+export async function sendMail(opts: { to: string; subject: string; html: string; text?: string; replyTo?: string; attachments?: MailAttachment[] }) {
   if (!mailConfigured()) {
     console.info('[mail] SMTP not configured — skipping email:', opts.subject);
     return false;

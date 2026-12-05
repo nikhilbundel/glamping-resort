@@ -25,7 +25,7 @@ export default async function ChangesPage({ searchParams }: { searchParams: { ra
   else if (range === '7d') from = new Date(now.getTime() - 7 * 864e5);
   else if (range === '30d') from = new Date(now.getTime() - 30 * 864e5);
 
-  const where: Prisma.ActivityLogWhereInput = { action: { not: 'login' } };
+  const where: Prisma.ActivityLogWhereInput = { action: { notIn: ['login', 'email'] } }; // emails sent aren't content changes
   if (from) where.createdAt = { gt: from };
   let rows;
   try {

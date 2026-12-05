@@ -215,7 +215,7 @@ It swaps them for **Glamo Home Cheog** / **Cheog, Shimla** in site settings, SEO
 ## Online booking & payments (Razorpay)
 
 - Guests book and pay on **/book**: choose the Glamping Dome, Single Room or Interconnected Room → pick dates (each night shows its price) → guests → details → pay the full amount via Razorpay (UPI, cards, net banking). Prices include GST. Bookings are non-refundable online.
-- Dates are held for 15 minutes while a guest pays; two guests can never book the same night.
+- Dates are held for 5 minutes while a guest pays (`HOLD_MINUTES` in `src/lib/booking-constants.ts`; the Razorpay window closes 20 s earlier); two guests can never book the same night.
 - **Admin → Bookings**: all bookings, cancel (refunds are done from the Razorpay dashboard), notes, and **Add booking** for phone / walk-in guests (blocks those dates online).
 - **Admin → Rates & availability**: set the price of any night (weekends, festivals…), close or reopen nights.
 - **Stays → Rooms & units**: per room — bookable online, normal price, guests included, extra-guest charge, maximum guests, minimum nights.
@@ -234,3 +234,10 @@ It swaps them for **Glamo Home Cheog** / **Cheog, Shimla** in site settings, SEO
 3. Secret: any long random string → put the same value in `.env` as `RAZORPAY_WEBHOOK_SECRET`, then `pm2 restart resort --update-env`.
 4. Active events: `payment.captured`, `order.paid`, `payment.failed`. Save.
 5. Test-mode and live-mode webhooks are separate — add it again after switching to live keys.
+
+### Invoices (Admin → Invoices)
+- Every booking paid on the website gets a PDF invoice automatically (numbered `GHC/2026-27/0001`, `0002`… per Indian financial year, never reused). It's attached to the guest's confirmation email and to your copy. The guest can also download it from their "You're booked" page.
+- **Site Settings → Invoice** (Super Admin): business name, address, GSTIN, state, prefix, and GST rules. Prices include GST; the invoice splits out the taxable value and CGST + SGST. Default rule: 5% for a night whose price before GST is up to ₹7,500, 18% above (per night, including extra-guest charges). Check the rates with your CA. Without a GSTIN, invoices are plain "inclusive of all taxes" invoices.
+- Admin → Invoices: list and download, **Invoice for a booking** (any confirmed booking, including older ones and ones you added), **New invoice** for walk-ins, café or extras, **Email**, and **Cancel** (Super Admin; the number stays used).
+- Booking page → **Invoice & emails**: the invoice, **Resend emails** (guest confirmation + your alert, PDF attached), and the email history (sent / failed with the reason).
+- PDFs are drawn on demand with `pdfkit` (no headless browser) from the saved invoice, so nothing is stored on disk.

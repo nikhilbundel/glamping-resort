@@ -5,7 +5,7 @@ import { CheckCircle2, Clock } from 'lucide-react';
 import { prisma } from '@/lib/db';
 import { getSettings } from '@/lib/data';
 import { bookingSettings, formatDay, formatINR } from '@/lib/booking';
-import { bookingToken } from '@/lib/booking-mail';
+import { bookingToken, guestInvoicePath } from '@/lib/booking-mail';
 import { HomeLink } from '@/components/site/HomeLink';
 import { AutoRefresh } from '@/components/site/AutoRefresh';
 
@@ -60,6 +60,9 @@ export default async function Confirmed({ params, searchParams }: { params: { co
           </dl>
           <p className="mt-6 text-sm text-muted">{bs.policy}</p>
           <div className="mt-8 flex flex-wrap gap-3">
+            {confirmed && (
+              <a href={guestInvoicePath(b.code)} target="_blank" rel="noreferrer" className="inline-flex min-h-[48px] items-center rounded-btn border border-line px-7 text-sm font-medium" data-testid="guest-invoice">Download invoice (PDF)</a>
+            )}
             <Link href="/" className="inline-flex min-h-[48px] items-center rounded-btn bg-btn px-7 text-sm font-medium text-btn-ink">Back to Home</Link>
             <Link href="/contact" className="inline-flex min-h-[48px] items-center rounded-btn border border-line px-7 text-sm font-medium">Contact us</Link>
           </div>

@@ -19,6 +19,10 @@ export type Settings = {
   analytics: { gaId: string; metaPixelId: string };
   instagram: { handle: string; profileUrl: string; source: 'manual' | 'token'; accessToken: string };
   maintenance: { enabled: boolean; heading: string; message: string };
+  invoice: {
+    legalName: string; gstin: string; address: string; stateName: string; stateCode: string; phone: string; email: string; prefix: string; showLogo: boolean;
+    gstMode: 'auto' | 'fixed'; threshold: number; lowRate: number; highRate: number; fixedRate: number; roomSac: string; otherRate: number; footerNote: string;
+  };
   seo: { titleTemplate: string; defaultTitle: string; defaultDescription: string; ogImage: ImageValue | null; twitterHandle: string; priceRange: string; noindexSite: boolean };
 };
 

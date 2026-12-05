@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { confirmPaid } from '@/lib/booking';
 import { verifyPaymentSignature } from '@/lib/razorpay';
-import { confirmationPath, sendBookingEmails } from '@/lib/booking-mail';
+import { confirmationPath } from '@/lib/booking-mail';
+import { deliverBookingPaperwork } from '@/lib/booking-paid';
 import { logActivity } from '@/lib/audit';
 import { revalidatePath } from 'next/cache';
 
@@ -21,7 +22,8 @@ export async function POST(req: Request) {
   if (res.newlyConfirmed) {
     const full = await prisma.booking.findUniqueOrThrow({ where: { id: res.booking.id }, include: { room: { include: { stay: true } } } });
     await logActivity(null, 'create', 'booking', full.id, `Booking ${full.code} PAID & confirmed — ${full.room.name}, ₹${full.amount.toLocaleString('en-IN')} (payment ${paymentId})`);
-    sendBookingEmails(full).catch((e) => console.error('booking email failed', e));
+    // invoice + emails run in the background so the guest isn't kept waiting; the outcome is saved on the booking
+    deliverBookingPaperwork(full.id).catch((e) => console.error('[mail] booking paperwork failed', e));
     revalidatePath('/admin/bookings');
   }
   return Response.json({ code: res.booking.code, redirect: confirmationPath(res.booking.code) });

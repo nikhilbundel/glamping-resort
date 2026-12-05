@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db';
 import { confirmPaid } from '@/lib/booking';
 import { verifyWebhookSignature } from '@/lib/razorpay';
-import { sendBookingEmails } from '@/lib/booking-mail';
+import { deliverBookingPaperwork } from '@/lib/booking-paid';
 import { logActivity } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,8 @@ export async function POST(req: Request) {
     if (res?.newlyConfirmed) {
       const full = await prisma.booking.findUniqueOrThrow({ where: { id: res.booking.id }, include: { room: { include: { stay: true } } } });
       await logActivity(null, 'create', 'booking', full.id, `Booking ${full.code} PAID & confirmed (via Razorpay webhook) — ${full.room.name}, ₹${full.amount.toLocaleString('en-IN')}`);
-      await sendBookingEmails(full).catch((e) => console.error('booking email failed', e));
+      // answer Razorpay at once (it retries webhooks that take longer than a few seconds); emails follow in the background
+      deliverBookingPaperwork(full.id).catch((e) => console.error('[mail] booking paperwork failed', e));
     }
   } else if (evt.event === 'payment.failed') {
     await prisma.booking.updateMany({ where: { razorpayOrderId: orderId, status: 'PENDING' }, data: { adminNote: `Last payment attempt failed: ${pay?.error_description || 'unknown reason'}` } });

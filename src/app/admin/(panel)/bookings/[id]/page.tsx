@@ -8,13 +8,20 @@ import { confirmationPath } from '@/lib/booking-mail';
 import { Badge, Card, PageHeader } from '@/components/admin/ui';
 import { BookingActions } from '@/components/admin/forms/BookingActions';
 import { STATUS_TONE } from '@/lib/booking-ui';
+import { BookingPaperwork } from '@/components/admin/forms/InvoiceTools';
+import { fmtPaise, type Party } from '@/lib/invoice-calc';
 
 export const dynamic = 'force-dynamic';
 
 export default async function BookingDetail({ params }: { params: { id: string } }) {
-  await requirePageUser();
+  const user = await requirePageUser();
   const b = await prisma.booking.findUnique({ where: { id: params.id }, include: { room: { include: { stay: true } } } });
   if (!b) notFound();
+  const [invoices, mails] = await Promise.all([
+    prisma.invoice.findMany({ where: { bookingId: b.id }, orderBy: { createdAt: 'asc' } }),
+    prisma.activityLog.findMany({ where: { entity: 'booking', entityId: b.id, action: 'email' }, orderBy: { createdAt: 'desc' }, take: 20 }),
+  ]);
+  const when = (d: Date) => d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
   const br = b.breakdown as { nights?: { date: string; price: number }[]; extraGuests?: number; extrasTotal?: number } | null;
   const ages = Array.isArray(b.childAges) ? (b.childAges as number[]) : [];
   const rows: [string, React.ReactNode][] = [
@@ -54,7 +61,16 @@ export default async function BookingDetail({ params }: { params: { id: string }
             </details>
           )}
         </Card>
-        <BookingActions id={b.id} status={b.status} note={b.adminNote || ''} paid={!!b.razorpayPaymentId} />
+        <div className="space-y-6">
+          <BookingPaperwork
+            bookingId={b.id}
+            confirmed={b.status === 'CONFIRMED'}
+            canVoid={user.role === 'SUPER_ADMIN'}
+            invoices={invoices.map((i) => ({ id: i.id, number: i.number, status: i.status, total: `₹${fmtPaise(i.total)}`, email: (i.billTo as Party).email || b.email, emailedAt: i.emailedAt ? when(i.emailedAt) : null }))}
+            history={mails.map((m) => ({ id: m.id, when: when(m.createdAt), who: m.userName === 'system' ? 'automatic' : m.userName, text: m.summary }))}
+          />
+          <BookingActions id={b.id} status={b.status} note={b.adminNote || ''} paid={!!b.razorpayPaymentId} />
+        </div>
       </div>
     </>
   );
