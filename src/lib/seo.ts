@@ -59,7 +59,7 @@ export function lodgingJsonLd(s: Settings) {
     email: s.contact.email,
     priceRange: s.seo.priceRange || undefined,
     image: s.seo.ogImage?.url ? [s.seo.ogImage.url.startsWith('http') ? s.seo.ogImage.url : siteUrl(s.seo.ogImage.url)] : undefined,
-    address: { '@type': 'PostalAddress', streetAddress: s.contact.address, addressLocality: s.general.location },
+    address: { '@type': 'PostalAddress', streetAddress: s.contact.address, addressLocality: s.general.location, addressRegion: 'Himachal Pradesh', addressCountry: 'IN' },
     ...(s.contact.latitude && s.contact.longitude ? { geo: { '@type': 'GeoCoordinates', latitude: s.contact.latitude, longitude: s.contact.longitude } } : {}),
     sameAs: sameAs.length ? sameAs : undefined,
   };

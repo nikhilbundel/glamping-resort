@@ -8,6 +8,7 @@ import { run } from '@/lib/action';
 import { cropStored, deleteStoredFile } from '@/lib/media';
 import { logActivity, diff } from '@/lib/audit';
 import { slugify } from '@/lib/utils';
+import { revalidateSite } from '@/lib/revalidate';
 
 export async function listMedia(params: { q?: string; folder?: string; type?: 'image' | 'file' | 'video' | 'all'; take?: number; skip?: number }) {
   return run(async () => {
@@ -34,12 +35,72 @@ const updateSchema = z.object({
   focalY: z.coerce.number().min(0).max(100),
 });
 
+
+/** Pages keep their own copy of each image's alt text, so copy a new alt from the
+ *  Media Library into every place that uses this file (sections, settings, collections). */
+function withAlt(value: unknown, url: string, alt: string): { value: unknown; changed: boolean } {
+  let changed = false;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(o)) out[k] = walk(o[k]);
+      if (o.url === url && out.alt !== alt) {
+        out.alt = alt;
+        changed = true;
+      }
+      return out;
+    }
+    return v;
+  };
+  const value2 = walk(value);
+  return { value: value2, changed };
+}
+
+async function syncAlt(url: string, alt: string) {
+  const J = (v: unknown) => v as Prisma.InputJsonValue;
+  for (const s of await prisma.section.findMany()) {
+    const a = withAlt(s.data, url, alt);
+    const b = s.draftData == null ? { value: s.draftData, changed: false } : withAlt(s.draftData, url, alt);
+    if (a.changed || b.changed) await prisma.section.update({ where: { id: s.id }, data: { data: J(a.value), ...(b.changed ? { draftData: J(b.value) } : {}) } });
+  }
+  for (const s of await prisma.setting.findMany()) {
+    const a = withAlt(s.value, url, alt);
+    if (a.changed) await prisma.setting.update({ where: { key: s.key }, data: { value: J(a.value) } });
+  }
+  for (const p of await prisma.page.findMany({ select: { id: true, ogImage: true } })) {
+    if (p.ogImage == null) continue;
+    const a = withAlt(p.ogImage, url, alt);
+    if (a.changed) await prisma.page.update({ where: { id: p.id }, data: { ogImage: J(a.value) } });
+  }
+  for (const r of await prisma.room.findMany({ select: { id: true, images: true } })) {
+    if (r.images == null) continue;
+    const a = withAlt(r.images, url, alt);
+    if (a.changed) await prisma.room.update({ where: { id: r.id }, data: { images: J(a.value) } });
+  }
+  for (const r of await prisma.stay.findMany({ select: { id: true, image: true } })) {
+    if (r.image == null) continue;
+    const a = withAlt(r.image, url, alt);
+    if (a.changed) await prisma.stay.update({ where: { id: r.id }, data: { image: J(a.value) } });
+  }
+  for (const r of await prisma.activity.findMany({ select: { id: true, image: true, gallery: true } })) {
+    const a = r.image == null ? { value: r.image, changed: false } : withAlt(r.image, url, alt);
+    const b = r.gallery == null ? { value: r.gallery, changed: false } : withAlt(r.gallery, url, alt);
+    if (a.changed || b.changed) await prisma.activity.update({ where: { id: r.id }, data: { ...(a.changed ? { image: J(a.value) } : {}), ...(b.changed ? { gallery: J(b.value) } : {}) } });
+  }
+}
+
 export async function updateMedia(id: string, values: unknown) {
   return run(async () => {
     const user = await requireUser();
     const d = updateSchema.parse(values);
     const before = await prisma.media.findUnique({ where: { id } });
     const m = await prisma.media.update({ where: { id }, data: d });
+    if (before && before.alt !== m.alt) {
+      await syncAlt(m.url, m.alt);
+      revalidateSite();
+    }
     await logActivity(user, 'update', 'media', id, `Updated media "${m.filename}"`, { where: `Media › ${m.url}`, changes: diff(before && { alt: before.alt, folder: before.folder, focalX: before.focalX, focalY: before.focalY }, d) });
     return m;
   });
