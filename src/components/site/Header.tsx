@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Menu as MenuIcon, X } from 'lucide-react';
 import type { ImageValue, MenuNode } from '@/lib/types';
 import { cn, isExternal } from '@/lib/utils';
@@ -41,10 +41,20 @@ function Logo({ img, fallback, height, className }: { img: ImageValue | null; fa
   return <Image src={img.url} unoptimized={img.url.endsWith(".svg")} alt={img.alt || fallback} width={w} height={height} priority className={cn('max-w-[38vw] object-contain object-left sm:max-w-none', className)} style={{ height, width: 'auto' }} />;
 }
 
+// useLayoutEffect on the client (runs before paint), useEffect on the server (where it does nothing) — no SSR warning
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+// Scroll hysteresis: turn the glass on below 80px of scroll, off again only above 40px — no flicker near the line
+const GLASS_ON = 80;
+const GLASS_OFF = 40;
+
 export function Header({ siteName, logoLight, logoDark, logoHeight, header, utility, booking, announcement, options }: Props) {
   const pathname = usePathname();
-  const [hasHero, setHasHero] = useState(true);
+  // null = not known yet (server render / first paint) — CSS in globals.css (`:has([data-hero])`) covers that moment
+  const [hasHero, setHasHero] = useState<boolean | null>(null);
   const [scrolled, setScrolled] = useState(false);
+  // transitions are switched on only after the first state is settled, so a page never animates on load
+  const [animate, setAnimate] = useState(false);
   const [open, setOpen] = useState(false);
   const [openSub, setOpenSub] = useState<string | null>(null);
   const [desktopOpen, setDesktopOpen] = useState<string | null>(null);
@@ -52,17 +62,31 @@ export function Header({ siteName, logoLight, logoDark, logoHeight, header, util
   const [height, setHeight] = useState(0);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
+    setAnimate(false);
     setHasHero(!!document.querySelector('[data-hero]'));
+    setScrolled(window.scrollY > GLASS_ON);
     setOpen(false);
     setDesktopOpen(null);
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setAnimate(true)));
+    return () => cancelAnimationFrame(id);
   }, [pathname]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 80);
-    onScroll();
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const y = window.scrollY;
+        setScrolled((was) => (was ? y > GLASS_OFF : y > GLASS_ON));
+      });
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
@@ -85,7 +109,10 @@ export function Header({ siteName, logoLight, logoDark, logoHeight, header, util
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const solid = scrolled || !hasHero || options.transparentOverHero === false;
+  // "forced": no hero to sit over (or transparency switched off) → a calm, nearly solid forest bar from the first paint
+  const forced = hasHero === false || options.transparentOverHero === false;
+  const solid = scrolled || forced;
+  const fade = animate ? (solid ? 'transition-opacity duration-500 ease-out' : 'transition-opacity duration-300 ease-out') : '';
   const showMenu = options.showMainMenu && header.length > 0;
   const showUtility = options.showUtilityBar && (utility.length > 0 || options.showBookNow);
   const contactLeft = options.contactPosition !== 'right';
@@ -111,10 +138,23 @@ export function Header({ siteName, logoLight, logoDark, logoHeight, header, util
             )}
           </div>
         )}
-        <header data-over-hero={solid ? undefined : ''} className={cn('transition-colors duration-500', solid ? 'bg-surface/95 text-ink shadow-soft backdrop-blur' : 'bg-gradient-to-b from-black/50 to-transparent text-white')}>
+        {/* Always on dark (hero gradient or forest glass), so text, logo and outline buttons stay white in both states */}
+        <header data-over-hero="" data-glass={solid ? '' : undefined} className="relative isolate text-white">
+          {/* Two background layers that cross-fade (a gradient can't transition into a colour). */}
+          <div aria-hidden="true" className={cn('site-hdr-grad pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-black/50 to-transparent', fade, solid ? 'opacity-0' : 'opacity-100')} />
+          <div
+            aria-hidden="true"
+            data-forced={forced ? '' : undefined}
+            className={cn(
+              // the blur (globals.css → .site-hdr-glass) lives on this layer only: on an ancestor it would trap the dropdown
+              'site-hdr-glass pointer-events-none absolute inset-0 -z-10 border-b border-white/10 bg-primary-dark/90 shadow-[0_8px_24px_rgba(0,0,0,0.18)]',
+              fade,
+              solid ? 'opacity-100' : 'opacity-0',
+            )}
+          />
           {/* Utility bar (optional) */}
           {showUtility && (
-          <div className={cn('hidden overflow-hidden border-b transition-all duration-300 lg:block', solid ? 'max-h-0 border-transparent' : 'max-h-12 border-white/15')}>
+          <div className={cn('hidden overflow-hidden border-b transition-all duration-300 lg:block', solid ? 'max-h-0 border-b-0 border-transparent' : 'max-h-12 border-white/15')}>
             <div className="container flex h-10 items-center justify-end gap-6 text-xs uppercase tracking-[0.15em]">
               {utility.map((u) => (
                 <NavLink key={u.id} item={u} className="opacity-90 transition hover:opacity-100 hover:text-accent" />
@@ -130,7 +170,7 @@ export function Header({ siteName, logoLight, logoDark, logoHeight, header, util
             <div className="flex min-w-0 items-center gap-3 sm:gap-6">
               {options.showLogo ? (
                 <Link href="/" className="flex min-w-0 shrink items-center" aria-label={`${siteName} home`}>
-                  <Logo img={solid ? logoDark || logoLight : logoLight || logoDark} fallback={siteName} height={logoHeight} />
+                  <Logo img={logoLight || logoDark} fallback={siteName} height={logoHeight} />
                 </Link>
               ) : (
                 <Link href="/" className="sr-only focus:not-sr-only focus:rounded focus:px-2 focus:py-1">
@@ -198,7 +238,8 @@ export function Header({ siteName, logoLight, logoDark, logoHeight, header, util
         </header>
       </div>
       {/* Spacer for pages that don't start with a full-bleed hero */}
-      {!hasHero && <div aria-hidden="true" style={{ height }} />}
+      {/* Before JS knows (first paint) it's rendered and hidden by CSS on hero pages; the default height avoids a jump */}
+      {hasHero !== true && <div aria-hidden="true" className="site-hdr-spacer h-[72px] lg:h-20" style={height ? { height } : undefined} />}
 
       {/* Mobile full-screen menu */}
       {showMenu && (

@@ -107,3 +107,29 @@ html[data-hero-tab='1'] [data-tab-only='0'] { display: none; }
   body:has([data-testid='mobile-pay-bar']) [aria-label='Cookie consent'] { bottom: 6.5rem; }
   body:has([data-testid='mobile-pay-bar']) footer { padding-bottom: 5rem; }
 }
+
+/* Site header — forest frosted glass after scrolling. Written by hand so iOS Safari gets the -webkit- prefix.
+   Without backdrop-filter support the layer simply stays at 90% (bg-primary-dark/90), so text is always readable.
+   Pages without a hero (data-forced) keep the calm 90% bar. */
+.site-hdr-glass {
+  /* autoprefixer: ignore next */
+  -webkit-backdrop-filter: blur(8px) saturate(1.5);
+  backdrop-filter: blur(8px) saturate(1.5);
+}
+@media (min-width: 640px) {
+  .site-hdr-glass {
+    /* autoprefixer: ignore next */
+    -webkit-backdrop-filter: blur(12px) saturate(1.5);
+    backdrop-filter: blur(12px) saturate(1.5);
+  }
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .site-hdr-glass:not([data-forced]) { background-color: rgb(var(--primary-dark-rgb) / 0.7); }
+}
+
+/* Site header — the very first paint, before JavaScript runs:
+   pages without a hero show the solid forest bar straight away (no white flash, no jump),
+   and on hero pages the spacer under the fixed header is hidden. */
+html:not(:has([data-hero])) .site-hdr-grad { opacity: 0; }
+html:not(:has([data-hero])) .site-hdr-glass { opacity: 1; background-color: rgb(var(--primary-dark-rgb) / 0.9); }
+html:has([data-hero]) .site-hdr-spacer { display: none; }
