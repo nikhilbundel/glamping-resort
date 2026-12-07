@@ -4,7 +4,7 @@ import { cache } from 'react';
 import { Clock, Tag } from 'lucide-react';
 import { prisma } from '@/lib/db';
 import { bookingLink, getSettings } from '@/lib/data';
-import { buildMetadata } from '@/lib/seo';
+import { attractionJsonLd, breadcrumbJsonLd, buildMetadata } from '@/lib/seo';
 import { asArray } from '@/lib/utils';
 import type { ImageValue } from '@/lib/types';
 import { PageHero } from '@/components/site/PageHero';
@@ -33,7 +33,8 @@ export default async function ExperiencePage({ params }: { params: { slug: strin
   const book = bookingLink(s);
   return (
     <>
-      <PageHero title={a.title} eyebrow={a.featured ? 'Featured experience' : a.seasonal ? 'Seasonal experience' : 'Experience'} image={a.image as ImageValue | null} video={a.video} crumbs={[{ label: 'Home', href: '/' }, { label: 'Experiences', href: '/experiences' }, { label: a.title }]} />
+      <PageHero title={a.title} eyebrow={a.featured ? 'Featured experience' : a.seasonal ? 'Seasonal experience' : 'Experience'} image={a.image as ImageValue | null} video={a.video} crumbs={[{ label: 'Home', href: '/' }, { label: a.title }]} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify([breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: a.title, path: `/experiences/${a.slug}` }]), attractionJsonLd(s, { title: a.title, description: a.seoDescription || a.excerpt, image: (a.image as ImageValue | null)?.url, path: `/experiences/${a.slug}` })]) }} />
       <section className="section-y">
         <div className="container grid gap-12 lg:grid-cols-3">
           <div className="lg:col-span-2">

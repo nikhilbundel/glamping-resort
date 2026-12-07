@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { draftMode } from 'next/headers';
 import { getPage, getSettings } from '@/lib/data';
-import { buildMetadata } from '@/lib/seo';
+import { breadcrumbJsonLd, buildMetadata } from '@/lib/seo';
 import { RenderSections } from '@/components/blocks';
 import type { ImageValue } from '@/lib/types';
 
@@ -35,5 +35,10 @@ export default async function CmsPage({ params }: Props) {
   const draft = draftMode().isEnabled;
   const [page, settings] = await Promise.all([getPage(slug, draft), getSettings()]);
   if (!page) notFound();
-  return <RenderSections sections={page.sections} ctx={{ pageSlug: slug, settings, draft, pageTitle: page.title }} />;
+  return (
+    <>
+      {slug !== '' && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: page.title, path: `/${slug}` }])) }} />}
+      <RenderSections sections={page.sections} ctx={{ pageSlug: slug, settings, draft, pageTitle: page.title }} />
+    </>
+  );
 }

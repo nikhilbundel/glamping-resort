@@ -8,6 +8,7 @@ import { bookingSettings, formatDay, formatINR } from '@/lib/booking';
 import { bookingToken, guestInvoicePath } from '@/lib/booking-mail';
 import { HomeLink } from '@/components/site/HomeLink';
 import { AutoRefresh } from '@/components/site/AutoRefresh';
+import { PurchaseEvent } from '@/components/site/PurchaseEvent';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Your booking', robots: { index: false } };
@@ -33,6 +34,7 @@ export default async function Confirmed({ params, searchParams }: { params: { co
         <div className="container max-w-2xl" data-testid="booking-confirmed">
           {confirmed ? (
             <>
+              <PurchaseEvent code={b.code} value={b.amount} email={b.email} item={`${b.room.stay.name} — ${b.room.name}`} />
               <CheckCircle2 className="h-12 w-12 text-green-700" aria-hidden="true" />
               <h1 className="mt-4 font-heading text-h2 font-semibold">You’re booked, {b.name.split(' ')[0]}!</h1>
               <p className="mt-3 text-muted">A confirmation has been sent to <b className="text-ink">{b.email}</b>. We can’t wait to welcome you to {s.general.siteName}.</p>

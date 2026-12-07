@@ -5,7 +5,7 @@ import { bookingLink, getInstagram } from '@/lib/data';
 import { sanitize } from '@/lib/sanitize';
 import { asArray, cn, formatDate, stripHtml } from '@/lib/utils';
 import type { ImageValue } from '@/lib/types';
-import { faqJsonLd } from '@/lib/seo';
+import { faqJsonLd, roomsJsonLd } from '@/lib/seo';
 import { Section, SectionHeading, isDark } from '@/components/ui/Section';
 import { Reveal, RevealItem } from '@/components/ui/Reveal';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -86,8 +86,20 @@ export async function RoomsBlock({ data, ctx }: BlockProps) {
   const rooms = await prisma.room.findMany({ where: { stayId: data.stayId, published: true }, orderBy: { order: 'asc' } });
   const book = bookingLink(ctx.settings);
   const dark = isDark(data.background);
+  const ld = roomsJsonLd(
+    ctx.settings,
+    `/${ctx.pageSlug}`,
+    rooms.map((r) => ({
+      name: r.name,
+      description: r.description,
+      image: asArray<ImageValue>(r.images)[0]?.url,
+      price: r.priceOnRequest ? null : Number(String(r.priceFrom || '').replace(/[^\d]/g, '')) || r.basePrice || null,
+      maxGuests: r.maxGuests,
+    })),
+  );
   return (
     <Section data={data}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       {head(data, dark)}
       <ul className="grid gap-8 lg:grid-cols-2 [&>*]:min-w-0">
         {rooms.map((r) => {

@@ -84,6 +84,11 @@ async function syncAlt(url: string, alt: string) {
     const a = withAlt(r.image, url, alt);
     if (a.changed) await prisma.stay.update({ where: { id: r.id }, data: { image: J(a.value) } });
   }
+  for (const r of await prisma.instagramPost.findMany({ select: { id: true, image: true } })) {
+    if (r.image == null) continue;
+    const a = withAlt(r.image, url, alt);
+    if (a.changed) await prisma.instagramPost.update({ where: { id: r.id }, data: { image: J(a.value) } });
+  }
   for (const r of await prisma.activity.findMany({ select: { id: true, image: true, gallery: true } })) {
     const a = r.image == null ? { value: r.image, changed: false } : withAlt(r.image, url, alt);
     const b = r.gallery == null ? { value: r.gallery, changed: false } : withAlt(r.gallery, url, alt);

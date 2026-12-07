@@ -31,16 +31,19 @@ export function ScrollTop() {
 
 const KEY = 'cookie-consent';
 
-function Analytics({ gaId, pixelId }: { gaId: string; pixelId: string }) {
+function Analytics({ gaId, pixelId, granted }: { gaId: string; pixelId: string; granted: boolean }) {
+  const id = gaId.replace(/[^A-Z0-9-]/gi, '');
   return (
     <>
-      {gaId && (
+      {id && (
         <>
-          <Script src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`} strategy="afterInteractive" />
-          <Script id="ga" strategy="afterInteractive">{`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId.replace(/[^A-Z0-9-]/gi, '')}');`}</Script>
+          {/* Google Consent Mode v2: the tag always loads; until the visitor accepts cookies it only sends
+              cookieless pings, so Google Ads can still model conversions from visitors who ignore the banner. */}
+          <Script id="ga-consent" strategy="afterInteractive">{`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('consent','default',{ad_storage:'${granted ? 'granted' : 'denied'}',ad_user_data:'${granted ? 'granted' : 'denied'}',ad_personalization:'${granted ? 'granted' : 'denied'}',analytics_storage:'${granted ? 'granted' : 'denied'}'});gtag('js',new Date());gtag('config','${id}');`}</Script>
+          <Script src={`https://www.googletagmanager.com/gtag/js?id=${id}`} strategy="afterInteractive" />
         </>
       )}
-      {pixelId && (
+      {pixelId && granted && (
         <Script id="fbq" strategy="afterInteractive">{`!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${pixelId.replace(/\D/g, '')}');fbq('track','PageView');`}</Script>
       )}
     </>
@@ -71,12 +74,18 @@ export function ConsentAndAnalytics({
       localStorage.setItem(KEY, v);
     } catch {}
     setConsent(v);
+    const g = (window as unknown as { gtag?: (...a: unknown[]) => void }).gtag;
+    const state = v === 'yes' ? 'granted' : 'denied';
+    g?.('consent', 'update', { ad_storage: state, ad_user_data: state, analytics_storage: state, ad_personalization: state });
   };
   const hasTracking = !!(gaId || pixelId);
-  const allowed = !cookie.enabled || consent === 'yes';
+  const granted = !cookie.enabled || consent === 'yes';
+  // Wait until the stored choice has been read, so the consent default is right on first load.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   return (
     <>
-      {hasTracking && allowed && <Analytics gaId={gaId} pixelId={pixelId} />}
+      {hasTracking && ready && <Analytics gaId={gaId} pixelId={pixelId} granted={granted} />}
       {cookie.enabled && consent === 'unknown' && (
         <div role="dialog" aria-live="polite" aria-label="Cookie consent" className="fixed inset-x-3 bottom-24 z-50 mx-auto max-w-xl rounded-card border border-line bg-surface p-5 text-sm shadow-lift sm:bottom-6">
           <p className="text-ink/80">
