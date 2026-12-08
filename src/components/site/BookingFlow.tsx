@@ -212,6 +212,9 @@ export function BookingFlow(p: Props) {
         }
         order = j;
         setPending({ sig, code: j.code, order: j, at: Date.now() });
+        // Meta Pixel (only present once cookies are accepted); one event per booking attempt, not per press of Pay
+        const fbq = (window as unknown as { fbq?: (...args: unknown[]) => void }).fbq;
+        if (!pending && typeof fbq === 'function') fbq('track', 'InitiateCheckout', { value: price?.total, currency: 'INR', content_name: `${room.stay} — ${room.name}` });
         load();
       }
       await loadCheckout();
