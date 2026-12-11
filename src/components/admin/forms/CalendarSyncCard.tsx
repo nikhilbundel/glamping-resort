@@ -2,9 +2,9 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { toast } from 'sonner';
-import { CalendarDays as SyncIcon, Copy, RefreshCw, Save } from 'lucide-react';
+import { CalendarDays as SyncIcon, Copy, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { Btn, Card, Input, Label } from '@/components/admin/ui';
-import { resetExportLink, saveCalendarSync, syncCalendarNow, type CalendarSync } from '@/app/admin/_actions/bookings';
+import { addCalendarFeed, removeCalendarFeed, resetExportLink, saveCalendarSync, syncCalendarNow, syncFeedNow, type CalendarSync } from '@/app/admin/_actions/bookings';
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : null);
 
@@ -13,6 +13,8 @@ export function CalendarSyncCard({ roomId, roomName, sync, onSaved }: { roomId: 
   const [url, setUrl] = useState(sync.importUrl);
   const [exp, setExp] = useState(sync.exportUrl);
   const [pending, start] = useTransition();
+  const [feedName, setFeedName] = useState('');
+  const [feedUrl, setFeedUrl] = useState('');
   useEffect(() => {
     setUrl(sync.importUrl);
     setExp(sync.exportUrl);
@@ -52,14 +54,41 @@ export function CalendarSyncCard({ roomId, roomName, sync, onSaved }: { roomId: 
       toast.success('New link made — paste it into Airbnb');
     });
 
+  const addFeed = () =>
+    start(async () => {
+      const r = await addCalendarFeed(roomId, { name: feedName, url: feedUrl });
+      if (!r.ok) toast.error(r.error);
+      else {
+        toast.success(`${feedName} calendar imported — ${r.data!.nights} night(s) blocked`);
+        setFeedName('');
+        setFeedUrl('');
+      }
+      onSaved();
+    });
+  const syncFeed = (id: string, name: string) =>
+    start(async () => {
+      const r = await syncFeedNow(id);
+      if (!r.ok) toast.error(r.error);
+      else toast.success(`Synced — ${r.data!.nights} night(s) blocked from ${name}`);
+      onSaved();
+    });
+  const removeFeed = (id: string, name: string) =>
+    start(async () => {
+      if (!window.confirm(`Remove the ${name} calendar link? Nights booked on ${name} will no longer be blocked here.`)) return;
+      const r = await removeCalendarFeed(id);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(`${name} link removed`);
+      onSaved();
+    });
+
   return (
     <div data-testid="calendar-sync">
-      <Card title={<span className="inline-flex items-center gap-2"><SyncIcon className="h-4 w-4" /> Airbnb calendar sync — {roomName}</span>}>
+      <Card title={<span className="inline-flex items-center gap-2"><SyncIcon className="h-4 w-4" /> Calendar sync — {roomName}</span>}>
         <div className="space-y-6">
           <div>
-            <p className="text-sm font-medium">1. Website → Airbnb</p>
+            <p className="text-sm font-medium">1. Website → Airbnb, Agoda, MakeMyTrip …</p>
             <p className="mt-1 text-sm text-zinc-500">
-              In Airbnb open this listing’s <b>Calendar → Availability → Connect calendars → Import calendar</b>, paste this link and name it “Website”. Airbnb then blocks every night that is booked or closed here (Airbnb refreshes it every few hours).
+              In Airbnb open this listing’s <b>Calendar → Availability → Connect calendars → Import calendar</b>, paste this link and name it “Website”. Airbnb then blocks every night that is booked or closed here (Airbnb refreshes it every few hours). Give the same link to Agoda, MakeMyTrip or any site that can import a calendar.
             </p>
             <div className="mt-2 flex gap-2">
               <Input readOnly value={exp} onFocus={(e) => e.currentTarget.select()} aria-label="Export link" className="font-mono text-xs" />
@@ -89,6 +118,35 @@ export function CalendarSyncCard({ roomId, roomName, sync, onSaved }: { roomId: 
                 <Btn size="sm" onClick={syncNow} disabled={pending}><RefreshCw className="h-4 w-4" /> Sync now</Btn>
               </div>
             )}
+          </div>
+          <div data-testid="calendar-feeds">
+            <p className="text-sm font-medium">3. Other sites → Website</p>
+            <p className="mt-1 text-sm text-zinc-500">
+              Agoda, MakeMyTrip, Booking.com … : copy that site’s calendar (.ics) export link for this room and add it here. Their booked nights then can’t be booked on this website. Tip: also import the Airbnb link into that site and its link into Airbnb, so every site stays in step.
+            </p>
+            {sync.feeds.length > 0 && (
+              <ul className="mt-3 divide-y divide-zinc-100 rounded-lg border border-zinc-200 text-sm dark:divide-zinc-800 dark:border-zinc-800">
+                {sync.feeds.map((f) => (
+                  <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2.5">
+                    <span className="font-medium">{f.name}</span>
+                    {f.error ? (
+                      <span className="rounded bg-red-50 px-2 py-0.5 text-red-700 dark:bg-red-950/40 dark:text-red-300">Last import failed: {f.error}</span>
+                    ) : (
+                      <span className="text-zinc-500">{f.syncedAt ? `synced ${when(f.syncedAt)}` : 'not synced yet'} · {f.blockedNights} upcoming night{f.blockedNights === 1 ? '' : 's'} blocked</span>
+                    )}
+                    <span className="ml-auto flex gap-2">
+                      <Btn size="sm" onClick={() => syncFeed(f.id, f.name)} disabled={pending} aria-label={`Sync ${f.name} now`}><RefreshCw className="h-4 w-4" /> Sync</Btn>
+                      <Btn size="sm" variant="ghost" onClick={() => removeFeed(f.id, f.name)} disabled={pending} aria-label={`Remove ${f.name}`}><Trash2 className="h-4 w-4" /></Btn>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="mt-3 grid gap-2 sm:grid-cols-[160px_1fr_auto]">
+              <Input value={feedName} onChange={(e) => setFeedName(e.target.value)} placeholder="Site, e.g. Agoda" aria-label="Site name" maxLength={60} />
+              <Input value={feedUrl} onChange={(e) => setFeedUrl(e.target.value)} placeholder="https://….ics" aria-label="Site calendar link" className="font-mono text-xs" />
+              <Btn loading={pending} onClick={addFeed} disabled={!feedName.trim() || !feedUrl.trim()} data-testid="add-feed"><Plus className="h-4 w-4" /> Add</Btn>
+            </div>
           </div>
         </div>
       </Card>

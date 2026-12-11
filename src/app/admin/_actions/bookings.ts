@@ -7,7 +7,7 @@ import { requireUser } from '@/lib/auth';
 import { run } from '@/lib/action';
 import { logActivity, diff } from '@/lib/audit';
 import { addDays, BookingError, createBooking, dayKey, expireStale, quote, roomCalendar, toDay } from '@/lib/booking';
-import { checkImportUrl, ensureIcalToken, exportUrl, externalNights, newIcalToken, syncIfStale, syncRoom } from '@/lib/ical';
+import { checkImportUrl, ensureIcalToken, exportUrl, externalNights, feedSource, newIcalToken, SOURCE, syncFeed, syncIfStale, syncRoom } from '@/lib/ical';
 
 /** Cancel a booking (frees the dates). Refunds, if any, are made by you in the Razorpay dashboard. */
 export async function cancelBooking(id: string, note: string) {
@@ -83,7 +83,8 @@ export async function createManualBooking(values: z.input<typeof manual>) {
 }
 
 export type AdminDay = { date: string; price: number | null; custom: boolean; closed: boolean; external: string | null; booked: number; guests: string[]; stays: { id: string; code: string; name: string; pending: boolean }[] };
-export type CalendarSync = { exportUrl: string; importUrl: string; syncedAt: string | null; error: string | null; blockedNights: number };
+export type CalendarFeedInfo = { id: string; name: string; url: string; syncedAt: string | null; error: string | null; blockedNights: number };
+export type CalendarSync = { exportUrl: string; importUrl: string; syncedAt: string | null; error: string | null; blockedNights: number; feeds: CalendarFeedInfo[] };
 export type AdminStay = { id: string; code: string; name: string; checkIn: string; checkOut: string; nights: number; status: string; pending: boolean; source: string };
 
 /** Month view for Rates & availability. */
@@ -95,7 +96,12 @@ export async function loadRatesMonth(roomId: string, month: string) {
     const room = await prisma.room.findUniqueOrThrow({ where: { id: roomId } });
     const from = toDay(`${month}-01`);
     const to = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 2, 1));
-    const [ext, blockedNights] = await Promise.all([externalNights(roomId, from, to), prisma.externalBlock.count({ where: { roomId, date: { gte: addDays(new Date(), -1) } } })]);
+    const [ext, upcoming, feeds] = await Promise.all([
+      externalNights(roomId, from, to),
+      prisma.externalBlock.groupBy({ by: ['source'], where: { roomId, date: { gte: addDays(new Date(), -1) } }, _count: { _all: true } }),
+      prisma.calendarFeed.findMany({ where: { roomId }, orderBy: { createdAt: 'asc' } }),
+    ]);
+    const countFor = (source: string) => upcoming.find((u) => u.source === source)?._count._all ?? 0;
     const [rates, bookings] = await Promise.all([
       prisma.roomRate.findMany({ where: { roomId, date: { gte: from, lt: to } } }),
       prisma.booking.findMany({ where: { roomId, checkIn: { lt: to }, checkOut: { gt: from }, OR: [{ status: 'CONFIRMED' }, { status: 'PENDING', holdUntil: { gt: new Date() } }] }, select: { id: true, checkIn: true, checkOut: true, nights: true, name: true, code: true, status: true, source: true }, orderBy: { checkIn: 'asc' } }),
@@ -115,7 +121,14 @@ export async function loadRatesMonth(roomId: string, month: string) {
       units: room.units,
       basePrice: room.basePrice,
       name: room.name,
-      sync: { exportUrl: exportUrl(token), importUrl: room.icalImportUrl || '', syncedAt: room.icalSyncedAt?.toISOString() ?? null, error: room.icalSyncError, blockedNights } satisfies CalendarSync,
+      sync: {
+        exportUrl: exportUrl(token),
+        importUrl: room.icalImportUrl || '',
+        syncedAt: room.icalSyncedAt?.toISOString() ?? null,
+        error: room.icalSyncError,
+        blockedNights: countFor(SOURCE),
+        feeds: feeds.map((f) => ({ id: f.id, name: f.name, url: f.url, syncedAt: f.syncedAt?.toISOString() ?? null, error: f.error, blockedNights: countFor(feedSource(f.id)) })),
+      } satisfies CalendarSync,
       guests: { basePrice: room.basePrice, baseGuests: room.baseGuests, maxGuests: room.maxGuests, maxAdults: room.maxAdults, maxChildren: room.maxChildren, extraGuestPrice: room.extraGuestPrice, extraChildPrice: room.extraChildPrice, minNights: room.minNights, occupancyNote: room.occupancyNote || '' },
     };
   });
@@ -200,7 +213,7 @@ export async function saveCalendarSync(roomId: string, importUrl: string) {
     if (!url) {
       await prisma.$transaction([
         prisma.room.update({ where: { id: roomId }, data: { icalImportUrl: null, icalSyncedAt: null, icalSyncError: null } }),
-        prisma.externalBlock.deleteMany({ where: { roomId } }),
+        prisma.externalBlock.deleteMany({ where: { roomId, source: SOURCE } }),
       ]);
       await logActivity(user, 'update', 'rates', roomId, `${room.name}: Airbnb calendar link removed`, { where: `Rates & availability › ${room.name}` });
       revalidatePath('/book');
@@ -234,5 +247,45 @@ export async function resetExportLink(roomId: string) {
     const room = await prisma.room.update({ where: { id: roomId }, data: { icalToken: token } });
     await logActivity(user, 'update', 'rates', roomId, `${room.name}: new calendar export link made`, { where: `Rates & availability › ${room.name}` });
     return { exportUrl: exportUrl(token) };
+  });
+}
+
+const feedSchema = z.object({ name: z.string().trim().min(2, 'Give the site a name, e.g. Agoda').max(60), url: z.string().trim().min(10, 'Paste the calendar link') });
+
+/** Add another site's calendar link (Agoda, MakeMyTrip, Booking.com …) to a room and import it straight away. */
+export async function addCalendarFeed(roomId: string, values: { name: string; url: string }) {
+  return run(async () => {
+    const user = await requireUser();
+    const d = feedSchema.parse(values);
+    const room = await prisma.room.findUniqueOrThrow({ where: { id: roomId } });
+    if ((await prisma.calendarFeed.count({ where: { roomId } })) >= 8) throw new Error('A room can have at most 8 extra calendar links.');
+    const feed = await prisma.calendarFeed.create({ data: { roomId, name: d.name, url: checkImportUrl(d.url) } });
+    const r = await syncFeed(feed.id);
+    await logActivity(user, 'update', 'rates', roomId, `${room.name}: ${d.name} calendar link added`, { where: `Rates & availability › ${room.name}` });
+    revalidatePath('/book');
+    if (!r.ok) throw new Error(`Link saved, but the import failed: ${r.error}`);
+    return { nights: r.nights };
+  });
+}
+
+/** Remove an extra site's calendar link and the nights it blocked. */
+export async function removeCalendarFeed(feedId: string) {
+  return run(async () => {
+    const user = await requireUser();
+    const feed = await prisma.calendarFeed.findUniqueOrThrow({ where: { id: feedId }, include: { room: true } });
+    await prisma.$transaction([prisma.externalBlock.deleteMany({ where: { roomId: feed.roomId, source: feedSource(feed.id) } }), prisma.calendarFeed.delete({ where: { id: feedId } })]);
+    await logActivity(user, 'update', 'rates', feed.roomId, `${feed.room.name}: ${feed.name} calendar link removed`, { where: `Rates & availability › ${feed.room.name}` });
+    revalidatePath('/book');
+  });
+}
+
+/** Import one extra site's calendar now. */
+export async function syncFeedNow(feedId: string) {
+  return run(async () => {
+    await requireUser();
+    const r = await syncFeed(feedId);
+    if (!r.ok) throw new Error(r.error);
+    revalidatePath('/book');
+    return { nights: r.nights };
   });
 }

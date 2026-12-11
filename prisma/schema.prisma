@@ -210,6 +210,7 @@ model Room {
   icalSyncedAt   DateTime? // last successful import
   icalSyncError  String?         @db.VarChar(500) // last import problem (null = fine)
   externalBlocks ExternalBlock[]
+  calendarFeeds  CalendarFeed[] // more sites to import (Agoda, MakeMyTrip, Booking.com …)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
@@ -224,6 +225,20 @@ model RoomRate {
   closed Boolean  @default(false) // not bookable this night
 
   @@unique([roomId, date])
+}
+
+/// An extra site's iCal link for a room (Airbnb's lives on Room.icalImportUrl). Its nights are ExternalBlock rows with source "feed:<id>".
+model CalendarFeed {
+  id        String    @id @default(cuid())
+  roomId    String
+  room      Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  name      String    @db.VarChar(60) // e.g. "Agoda", "MakeMyTrip"
+  url       String    @db.VarChar(1000)
+  syncedAt  DateTime?
+  error     String?   @db.VarChar(500)
+  createdAt DateTime  @default(now())
+
+  @@index([roomId])
 }
 
 /// A night that is taken on another website (imported from its iCal calendar). Replaced on every sync.

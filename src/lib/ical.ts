@@ -107,23 +107,61 @@ export function parseIcal(text: string): Range[] {
 
 // ───────────────────────────── import ─────────────────────────────
 
-async function download(url: string): Promise<string> {
+async function download(url: string, site = 'Airbnb'): Promise<string> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store', headers: { 'User-Agent': 'GlamoHomeCalendarSync/1.0', Accept: 'text/calendar, */*' }, redirect: 'follow' });
-    if (!res.ok) throw new Error(`Airbnb answered ${res.status}${res.status === 404 ? ' — the link may be old; copy it again from Airbnb' : ''}.`);
+    if (!res.ok) throw new Error(`${site} answered ${res.status}${res.status === 404 ? ` — the link may be old; copy it again from ${site}` : ''}.`);
     const len = Number(res.headers.get('content-length') || 0);
     if (len > MAX_BYTES) throw new Error('The calendar file is too large.');
     const text = await res.text();
     if (text.length > MAX_BYTES) throw new Error('The calendar file is too large.');
-    if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('That link didn’t return a calendar. Copy the “Export calendar” link from Airbnb.');
+    if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error(`That link didn’t return a calendar. Copy the calendar (.ics) link from ${site} again.`);
     return text;
   } catch (e) {
-    if ((e as Error).name === 'AbortError') throw new Error('Airbnb took too long to answer. It will try again in a few minutes.');
+    if ((e as Error).name === 'AbortError') throw new Error(`${site} took too long to answer. It will try again in a few minutes.`);
     throw e;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Upcoming nights (yesterday … 2 years ahead) covered by the events → date → summary. */
+function toNights(ranges: Range[]) {
+  const today = todayIST();
+  const until = addDays(today, 730);
+  const nights = new Map<string, string>();
+  for (const r of ranges) {
+    for (const n of nightsBetween(new Date(`${r.start}T00:00:00Z`), new Date(`${r.end}T00:00:00Z`))) {
+      if (n >= addDays(today, -1) && n < until && !nights.has(dayKey(n))) nights.set(dayKey(n), r.summary);
+    }
+  }
+  return nights;
+}
+
+export const feedSource = (feedId: string) => `feed:${feedId}`;
+
+/** Download one extra site's calendar (Agoda, MakeMyTrip …) and replace its blocked nights. On error the old blocks are kept. */
+export async function syncFeed(feedId: string): Promise<SyncResult> {
+  const feed = await prisma.calendarFeed.findUnique({ where: { id: feedId } });
+  if (!feed) return { ok: false, error: 'That calendar link no longer exists.' };
+  lastAttempt.set(feedSource(feedId), Date.now());
+  try {
+    const nights = toNights(parseIcal(await download(feed.url, feed.name)));
+    const at = new Date();
+    const source = feedSource(feedId);
+    await prisma.$transaction([
+      prisma.externalBlock.deleteMany({ where: { roomId: feed.roomId, source } }),
+      prisma.externalBlock.createMany({ data: [...nights].map(([k, summary]) => ({ roomId: feed.roomId, date: new Date(`${k}T00:00:00Z`), source, summary })), skipDuplicates: true }),
+      prisma.calendarFeed.update({ where: { id: feedId }, data: { syncedAt: at, error: null } }),
+    ]);
+    return { ok: true, nights: nights.size, at };
+  } catch (e) {
+    const error = ((e as Error).message || 'Calendar import failed').slice(0, 500);
+    console.error(`[ical] import failed for ${feed.name} (room ${feed.roomId}):`, error);
+    await prisma.calendarFeed.update({ where: { id: feedId }, data: { error } }).catch(() => undefined);
+    return { ok: false, error };
   }
 }
 
@@ -135,15 +173,7 @@ export async function syncRoom(roomId: string): Promise<SyncResult> {
   if (!room?.icalImportUrl) return { ok: false, error: 'No Airbnb calendar link is saved for this room.' };
   lastAttempt.set(roomId, Date.now());
   try {
-    const ranges = parseIcal(await download(room.icalImportUrl));
-    const today = todayIST();
-    const until = addDays(today, 730);
-    const nights = new Map<string, string>();
-    for (const r of ranges) {
-      for (const n of nightsBetween(new Date(`${r.start}T00:00:00Z`), new Date(`${r.end}T00:00:00Z`))) {
-        if (n >= addDays(today, -1) && n < until && !nights.has(dayKey(n))) nights.set(dayKey(n), r.summary);
-      }
-    }
+    const nights = toNights(parseIcal(await download(room.icalImportUrl, 'Airbnb')));
     const at = new Date();
     await prisma.$transaction([
       prisma.externalBlock.deleteMany({ where: { roomId, source: SOURCE } }),
@@ -169,18 +199,23 @@ const running = new Map<string, Promise<SyncResult>>();
 export async function syncIfStale(roomIds: string[], opts: { maxAgeMs?: number; waitMs?: number } = {}) {
   const maxAge = opts.maxAgeMs ?? FRESH_MS;
   try {
-    const rooms = await prisma.room.findMany({ where: { id: { in: roomIds }, icalImportUrl: { not: null } }, select: { id: true, icalSyncedAt: true } });
-    const jobs = rooms
-      .filter((r) => !r.icalSyncedAt || Date.now() - r.icalSyncedAt.getTime() > maxAge)
-      .filter((r) => Date.now() - (lastAttempt.get(r.id) || 0) > Math.min(RETRY_MS, maxAge))
-      .map((r) => {
-        let p = running.get(r.id);
-        if (!p) {
-          p = syncRoom(r.id).finally(() => running.delete(r.id));
-          running.set(r.id, p);
-        }
-        return p;
-      });
+    const [rooms, feeds] = await Promise.all([
+      prisma.room.findMany({ where: { id: { in: roomIds }, icalImportUrl: { not: null } }, select: { id: true, icalSyncedAt: true } }),
+      prisma.calendarFeed.findMany({ where: { roomId: { in: roomIds } }, select: { id: true, syncedAt: true } }),
+    ]);
+    const due = (key: string, at: Date | null) => (!at || Date.now() - at.getTime() > maxAge) && Date.now() - (lastAttempt.get(key) || 0) > Math.min(RETRY_MS, maxAge);
+    const start = (key: string, fn: () => Promise<SyncResult>) => {
+      let p = running.get(key);
+      if (!p) {
+        p = fn().finally(() => running.delete(key));
+        running.set(key, p);
+      }
+      return p;
+    };
+    const jobs = [
+      ...rooms.filter((r) => due(r.id, r.icalSyncedAt)).map((r) => start(r.id, () => syncRoom(r.id))),
+      ...feeds.filter((f) => due(feedSource(f.id), f.syncedAt)).map((f) => start(feedSource(f.id), () => syncFeed(f.id))),
+    ];
     if (!jobs.length) return;
     await Promise.race([Promise.allSettled(jobs), new Promise((res) => setTimeout(res, opts.waitMs ?? 6000))]);
   } catch (e) {
@@ -188,10 +223,20 @@ export async function syncIfStale(roomIds: string[], opts: { maxAgeMs?: number; 
   }
 }
 
-/** Nights blocked by another site in [from, to) → date → summary. */
+/** Nights blocked by other sites in [from, to) → date → site name(s), e.g. "Airbnb" or "Agoda, MakeMyTrip". */
 export async function externalNights(roomId: string, from: Date, to: Date) {
-  const rows = await prisma.externalBlock.findMany({ where: { roomId, date: { gte: from, lt: to } }, select: { date: true, summary: true, source: true } });
-  return new Map(rows.map((r) => [dayKey(r.date), r.summary || r.source]));
+  const [rows, feeds] = await Promise.all([
+    prisma.externalBlock.findMany({ where: { roomId, date: { gte: from, lt: to } }, select: { date: true, source: true }, orderBy: { source: 'asc' } }),
+    prisma.calendarFeed.findMany({ where: { roomId }, select: { id: true, name: true } }),
+  ]);
+  const names = new Map(feeds.map((f) => [feedSource(f.id), f.name]));
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    const label = r.source === SOURCE ? 'Airbnb' : names.get(r.source) || 'Other site';
+    const k = dayKey(r.date);
+    out.set(k, out.has(k) && !out.get(k)!.split(', ').includes(label) ? `${out.get(k)}, ${label}` : out.get(k) || label);
+  }
+  return out;
 }
 
 // ───────────────────────────── export ─────────────────────────────
