@@ -25,6 +25,12 @@ export function siteUrl() {
   return (process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXTAUTH_URL || '').replace(/\/+$/, '');
 }
 export const exportUrl = (token: string) => `${siteUrl()}/api/ical/${token}.ics`;
+/**
+ * Link for one extra site (e.g. MakeMyTrip): the room's bookings and closed nights PLUS nights booked on Airbnb and the
+ * other extra sites — everything except that site's own nights, so its bookings never come back to it. Sites that
+ * can't import Airbnb's link directly get Airbnb's bookings this way.
+ */
+export const feedExportUrl = (token: string, feedId: string) => `${siteUrl()}/api/ical/${token}.${feedId}.ics`;
 
 /** Give a room an export link if it doesn't have one yet. */
 export async function ensureIcalToken(roomId: string): Promise<string> {
@@ -247,7 +253,7 @@ const icsEscape = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').r
 const fold = (line: string) => (line.length <= 74 ? line : line.match(/.{1,74}/g)!.join('\r\n '));
 
 /** This room's bookings and closed nights as an iCal file (what Airbnb imports). Airbnb-imported nights are left out. */
-export async function buildRoomIcs(room: { id: string; name: string }) {
+export async function buildRoomIcs(room: { id: string; name: string }, opts: { forFeedId?: string } = {}) {
   const today = todayIST();
   const from = addDays(today, -30);
   const to = addDays(today, 730);
@@ -259,6 +265,10 @@ export async function buildRoomIcs(room: { id: string; name: string }) {
     }),
     prisma.roomRate.findMany({ where: { roomId: room.id, closed: true, date: { gte: from, lt: to } }, select: { date: true }, orderBy: { date: 'asc' } }),
   ]);
+  // For an extra site's link: also nights booked elsewhere (Airbnb, other extra sites), never that site's own.
+  const external = opts.forFeedId
+    ? await prisma.externalBlock.findMany({ where: { roomId: room.id, date: { gte: from, lt: to }, NOT: { source: feedSource(opts.forFeedId) } }, select: { date: true }, distinct: ['date'], orderBy: { date: 'asc' } })
+    : [];
 
   // merge closed nights into ranges
   const closedRanges: { start: string; end: string }[] = [];
@@ -282,6 +292,14 @@ export async function buildRoomIcs(room: { id: string; name: string }) {
     lines.push('BEGIN:VEVENT', `UID:${uid}@${host}`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${icsDate(start)}`, `DTEND;VALUE=DATE:${icsDate(end)}`, `SUMMARY:${icsEscape(summary)}`, 'TRANSP:OPAQUE', 'END:VEVENT');
   for (const b of bookings) event(`booking-${b.id}`, dayKey(b.checkIn), dayKey(b.checkOut), 'Booked');
   for (const c of closedRanges) event(`closed-${room.id}-${c.start}`, c.start, c.end, 'Not available');
+  const extRanges: { start: string; end: string }[] = [];
+  for (const r of external) {
+    const k = dayKey(r.date);
+    const last = extRanges[extRanges.length - 1];
+    if (last && last.end === k) last.end = dayKey(addDays(r.date, 1));
+    else extRanges.push({ start: k, end: dayKey(addDays(r.date, 1)) });
+  }
+  for (const c of extRanges) event(`other-${room.id}-${c.start}`, c.start, c.end, 'Booked elsewhere');
   lines.push('END:VCALENDAR');
   return lines.map(fold).join('\r\n') + '\r\n';
 }

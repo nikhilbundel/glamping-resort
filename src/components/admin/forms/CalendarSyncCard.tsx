@@ -28,6 +28,14 @@ export function CalendarSyncCard({ roomId, roomName, sync, onSaved }: { roomId: 
       toast.error('Couldn’t copy — select the link and copy it by hand');
     }
   };
+  const copyFeedLink = async (link: string, name: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success(`Link copied — paste it into ${name} (it includes Airbnb bookings)`);
+    } catch {
+      toast.error('Couldn’t copy — try again');
+    }
+  };
   const save = () =>
     start(async () => {
       const r = await saveCalendarSync(roomId, url);
@@ -122,7 +130,7 @@ export function CalendarSyncCard({ roomId, roomName, sync, onSaved }: { roomId: 
           <div data-testid="calendar-feeds">
             <p className="text-sm font-medium">3. Other sites → Website</p>
             <p className="mt-1 text-sm text-zinc-500">
-              Agoda, MakeMyTrip, Booking.com … : copy that site’s calendar (.ics) export link for this room and add it here. Their booked nights then can’t be booked on this website. Tip: also import the Airbnb link into that site and its link into Airbnb, so every site stays in step.
+              Agoda, MakeMyTrip, Booking.com … : copy that site’s calendar (.ics) export link for this room and add it here. Their booked nights then can’t be booked on this website. Then click “Link for …” and paste that link into the site: it carries this website’s bookings plus Airbnb’s (useful where the site won’t accept Airbnb’s link). Also add the site’s link in Airbnb.
             </p>
             {sync.feeds.length > 0 && (
               <ul className="mt-3 divide-y divide-zinc-100 rounded-lg border border-zinc-200 text-sm dark:divide-zinc-800 dark:border-zinc-800">
@@ -135,6 +143,7 @@ export function CalendarSyncCard({ roomId, roomName, sync, onSaved }: { roomId: 
                       <span className="text-zinc-500">{f.syncedAt ? `synced ${when(f.syncedAt)}` : 'not synced yet'} · {f.blockedNights} upcoming night{f.blockedNights === 1 ? '' : 's'} blocked</span>
                     )}
                     <span className="ml-auto flex gap-2">
+                      <Btn size="sm" variant="ghost" onClick={() => copyFeedLink(f.exportUrl, f.name)} aria-label={`Copy link for ${f.name}`} title={`Website link to paste into ${f.name} — includes Airbnb bookings`}><Copy className="h-4 w-4" /> Link for {f.name}</Btn>
                       <Btn size="sm" onClick={() => syncFeed(f.id, f.name)} disabled={pending} aria-label={`Sync ${f.name} now`}><RefreshCw className="h-4 w-4" /> Sync</Btn>
                       <Btn size="sm" variant="ghost" onClick={() => removeFeed(f.id, f.name)} disabled={pending} aria-label={`Remove ${f.name}`}><Trash2 className="h-4 w-4" /></Btn>
                     </span>

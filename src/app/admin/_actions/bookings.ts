@@ -7,7 +7,7 @@ import { requireUser } from '@/lib/auth';
 import { run } from '@/lib/action';
 import { logActivity, diff } from '@/lib/audit';
 import { addDays, BookingError, createBooking, dayKey, expireStale, quote, roomCalendar, toDay } from '@/lib/booking';
-import { checkImportUrl, ensureIcalToken, exportUrl, externalNights, feedSource, newIcalToken, SOURCE, syncFeed, syncIfStale, syncRoom } from '@/lib/ical';
+import { checkImportUrl, ensureIcalToken, exportUrl, feedExportUrl, externalNights, feedSource, newIcalToken, SOURCE, syncFeed, syncIfStale, syncRoom } from '@/lib/ical';
 
 /** Cancel a booking (frees the dates). Refunds, if any, are made by you in the Razorpay dashboard. */
 export async function cancelBooking(id: string, note: string) {
@@ -83,7 +83,7 @@ export async function createManualBooking(values: z.input<typeof manual>) {
 }
 
 export type AdminDay = { date: string; price: number | null; custom: boolean; closed: boolean; external: string | null; booked: number; guests: string[]; stays: { id: string; code: string; name: string; pending: boolean }[] };
-export type CalendarFeedInfo = { id: string; name: string; url: string; syncedAt: string | null; error: string | null; blockedNights: number };
+export type CalendarFeedInfo = { id: string; name: string; url: string; exportUrl: string; syncedAt: string | null; error: string | null; blockedNights: number };
 export type CalendarSync = { exportUrl: string; importUrl: string; syncedAt: string | null; error: string | null; blockedNights: number; feeds: CalendarFeedInfo[] };
 export type AdminStay = { id: string; code: string; name: string; checkIn: string; checkOut: string; nights: number; status: string; pending: boolean; source: string };
 
@@ -127,7 +127,7 @@ export async function loadRatesMonth(roomId: string, month: string) {
         syncedAt: room.icalSyncedAt?.toISOString() ?? null,
         error: room.icalSyncError,
         blockedNights: countFor(SOURCE),
-        feeds: feeds.map((f) => ({ id: f.id, name: f.name, url: f.url, syncedAt: f.syncedAt?.toISOString() ?? null, error: f.error, blockedNights: countFor(feedSource(f.id)) })),
+        feeds: feeds.map((f) => ({ id: f.id, name: f.name, url: f.url, exportUrl: feedExportUrl(token, f.id), syncedAt: f.syncedAt?.toISOString() ?? null, error: f.error, blockedNights: countFor(feedSource(f.id)) })),
       } satisfies CalendarSync,
       guests: { basePrice: room.basePrice, baseGuests: room.baseGuests, maxGuests: room.maxGuests, maxAdults: room.maxAdults, maxChildren: room.maxChildren, extraGuestPrice: room.extraGuestPrice, extraChildPrice: room.extraChildPrice, minNights: room.minNights, occupancyNote: room.occupancyNote || '' },
     };
