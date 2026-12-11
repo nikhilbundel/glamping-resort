@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { addDays, bookingSettings, expireStale, roomCalendar, toDay, todayIST } from '@/lib/booking';
+import { syncIfStale } from '@/lib/ical';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
   const months = Math.min(3, Math.max(1, Number(sp.get('months')) || 2));
   const from = toDay(`${month}-01`);
   const end = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + months, 1));
-  await expireStale();
+  await Promise.all([expireStale(), syncIfStale([room.id], { waitMs: 4000 })]);
   const settings = await bookingSettings();
   // include one extra day so a stay can end on the 1st of the following month
   const days = await roomCalendar(room, from, addDays(end, 1), { maxAdvanceDays: settings.maxAdvanceDays });

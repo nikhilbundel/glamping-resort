@@ -9,6 +9,7 @@ folder and apply it:
 ```bash
 cp -r prisma/updates/20261121120000_login_security prisma/migrations/   # skip any you already copied
 cp -r prisma/updates/20261205120000_invoices prisma/migrations/
+cp -r prisma/updates/20261211120000_calendar_sync prisma/migrations/
 npx prisma migrate deploy      # VPS / production
 # or, on your laptop:  npx prisma migrate dev
 ```
@@ -17,3 +18,4 @@ npx prisma migrate deploy      # VPS / production
 |---|---|
 | `20261121120000_login_security` | `User.sessionVersion` (sign out everywhere) and the `LoginAttempt` table (3 wrong passwords → 1 hour lock) |
 | `20261205120000_invoices` | The `Invoice` and `InvoiceCounter` tables (Admin → Invoices, PDF invoices on booking emails). New tables only — nothing existing is changed |
+| `20261211120000_calendar_sync` | Airbnb / iCal calendar sync: four new columns on `Room` (`icalToken`, `icalImportUrl`, `icalSyncedAt`, `icalSyncError`) and the `ExternalBlock` table. Nothing existing is changed |

@@ -83,8 +83,14 @@ export type CalendarDay = { date: string; price: number | null; available: boole
 /** Price and availability for every night in [from, to) — used by the guest calendar and the admin rates calendar. */
 export async function roomCalendar(room: Pick<Room, 'id' | 'units' | 'basePrice'>, from: Date, to: Date, opts: { maxAdvanceDays?: number; db?: Db } = {}): Promise<CalendarDay[]> {
   const db = opts.db || prisma;
-  const [rates, occ] = await Promise.all([db.roomRate.findMany({ where: { roomId: room.id, date: { gte: from, lt: to } } }), occupancy(db, room.id, from, to)]);
+  const [rates, occ, ext] = await Promise.all([
+    db.roomRate.findMany({ where: { roomId: room.id, date: { gte: from, lt: to } } }),
+    occupancy(db, room.id, from, to),
+    // nights taken on Airbnb (imported from its calendar — see lib/ical.ts)
+    db.externalBlock.findMany({ where: { roomId: room.id, date: { gte: from, lt: to } }, select: { date: true } }),
+  ]);
   const rateMap = new Map(rates.map((r) => [dayKey(r.date), r]));
+  const extSet = new Set(ext.map((e) => dayKey(e.date)));
   const today = todayIST();
   const last = opts.maxAdvanceDays ? addDays(today, opts.maxAdvanceDays) : null;
   return nightsBetween(from, to).map((d) => {
@@ -95,7 +101,7 @@ export async function roomCalendar(room: Pick<Room, 'id' | 'units' | 'basePrice'
     if (d < today) reason = 'past';
     else if (last && d > last) reason = 'too-far';
     else if (r?.closed) reason = 'closed';
-    else if ((occ.get(k) || 0) >= Math.max(1, room.units)) reason = 'booked';
+    else if ((occ.get(k) || 0) + (extSet.has(k) ? 1 : 0) >= Math.max(1, room.units)) reason = 'booked';
     else if (price == null) reason = 'no-price';
     return { date: k, price, available: !reason, ...(reason ? { reason } : {}) };
   });

@@ -204,6 +204,12 @@ model Room {
   minNights       Int        @default(1)
   rates           RoomRate[]
   bookings        Booking[]
+  // ── Calendar sync (Airbnb, Agoda … via iCal) ──
+  icalToken      String?         @unique @db.VarChar(64) // secret in this room's export link
+  icalImportUrl  String?         @db.VarChar(1000) // Airbnb's "Export calendar" link for this room
+  icalSyncedAt   DateTime? // last successful import
+  icalSyncError  String?         @db.VarChar(500) // last import problem (null = fine)
+  externalBlocks ExternalBlock[]
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
@@ -218,6 +224,20 @@ model RoomRate {
   closed Boolean  @default(false) // not bookable this night
 
   @@unique([roomId, date])
+}
+
+/// A night that is taken on another website (imported from its iCal calendar). Replaced on every sync.
+model ExternalBlock {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date // the night that starts on this date
+  source    String   @default("airbnb") @db.VarChar(40)
+  summary   String?  @db.VarChar(200)
+  createdAt DateTime @default(now())
+
+  @@unique([roomId, date, source])
+  @@index([roomId, date])
 }
 
 enum BookingStatus {

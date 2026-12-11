@@ -4,6 +4,7 @@ import { BookingError, bookingSettings, createBooking } from '@/lib/booking';
 import { createOrder, razorpayConfig } from '@/lib/razorpay';
 import { clientIp, rateLimit } from '@/lib/rate-limit';
 import { logActivity } from '@/lib/audit';
+import { syncIfStale } from '@/lib/ical';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +36,9 @@ export async function POST(req: Request) {
   const { acceptPolicy: _a, website: _w, replaceCode, ...input } = parsed.data;
   // release the dates held by this guest's previous, unpaid attempt
   if (replaceCode) await prisma.booking.updateMany({ where: { code: replaceCode, status: 'PENDING', email: input.email.trim().toLowerCase() }, data: { status: 'EXPIRED', holdUntil: null } });
+
+  // fresh copy of the Airbnb calendar right before the guest pays (waits up to 8 s, then uses the last copy)
+  await syncIfStale([input.roomId], { maxAgeMs: 2 * 60_000, waitMs: 8000 });
 
   let booking;
   try {

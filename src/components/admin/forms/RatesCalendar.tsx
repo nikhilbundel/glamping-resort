@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ChevronLeft, ChevronRight, Lock, LockOpen, RotateCcw, Tag } from 'lucide-react';
 import { Btn, Card, Input, Label, Select } from '@/components/admin/ui';
-import { loadRatesMonth, setRates, type AdminDay, type AdminStay } from '@/app/admin/_actions/bookings';
+import { loadRatesMonth, setRates, type AdminDay, type AdminStay, type CalendarSync } from '@/app/admin/_actions/bookings';
 import { cn } from '@/lib/utils';
 import { HOLD_MINUTES } from '@/lib/booking-constants';
 import { RoomGuestsCard, type RoomGuests } from './RoomGuestsCard';
+import { CalendarSyncCard } from './CalendarSyncCard';
 
 const monthLabel = (y: number, m: number) => new Date(Date.UTC(y, m, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortDay = (k: string) => new Date(`${k}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -17,7 +18,7 @@ const dkey = (y: number, m: number, d: number) => `${y}-${String(m + 1).padStart
 export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { rooms: { id: string; name: string }[]; initialRoom: string; today: string; childFreeAge: number }) {
   const [roomId, setRoomId] = useState(initialRoom);
   const [cur, setCur] = useState({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 });
-  const [data, setData] = useState<{ days: AdminDay[]; stays: AdminStay[]; units: number; basePrice: number | null; name: string; guests: RoomGuests } | null>(null);
+  const [data, setData] = useState<{ days: AdminDay[]; stays: AdminStay[]; units: number; basePrice: number | null; name: string; guests: RoomGuests; sync: CalendarSync } | null>(null);
   const [sel, setSel] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [price, setPrice] = useState('');
@@ -85,7 +86,7 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
                     const k = dkey(y, m, i + 1);
                     const d = byDate.get(k);
                     const past = k < today;
-                    const full = !!d && d.booked >= Math.max(1, data?.units || 1);
+                    const full = !!d && d.booked + (d.external ? 1 : 0) >= Math.max(1, data?.units || 1);
                     const on = sel.includes(k);
                     return (
                       <button
@@ -93,7 +94,7 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
                         type="button"
                         disabled={past || !d}
                         onClick={(e) => click(k, e)}
-                        title={d?.guests.length ? `Booked: ${d.guests.join(', ')}` : undefined}
+                        title={d?.guests.length ? `Booked: ${d.guests.join(', ')}` : d?.external ? `Booked on Airbnb: ${d.external}` : undefined}
                         data-date={k}
                         className={cn(
                           'relative flex min-h-[64px] flex-col items-start rounded-lg border p-1.5 text-left text-xs transition',
@@ -110,6 +111,7 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
                           </span>
                         )}
                         {d && (d.closed ? <span className="mt-auto text-[10px] font-medium uppercase text-zinc-500">Closed</span> : <span className={cn('mt-auto', d.custom ? 'font-semibold text-emerald-700' : 'text-zinc-500')}>{d.price != null ? `₹${d.price.toLocaleString('en-IN')}` : '—'}</span>)}
+                        {!!d?.external && !d.booked && <span className="absolute right-1 top-1 rounded bg-rose-500 px-1 text-[9px] font-semibold text-white" data-testid="night-airbnb">AIRBNB</span>}
                         {!!d?.booked && <span className={cn('absolute right-1 top-1 rounded px-1 text-[9px] font-semibold text-white', d.stays.every((x) => x.pending) ? 'bg-amber-500' : 'bg-sky-600')}>{data && data.units > 1 ? `${d.booked}/${data.units}` : d.stays.every((x) => x.pending) ? 'PAYING' : 'BOOKED'}</span>}
                       </button>
                     );
@@ -120,7 +122,7 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
           })}
         </div>
         <div className="mt-4 flex flex-wrap gap-4 text-xs text-zinc-500">
-          <span><b className="text-emerald-700">₹ green</b> = your price for that night</span><span>grey ₹ = normal price{data?.basePrice != null ? ` (₹${data.basePrice.toLocaleString('en-IN')})` : ' (not set!)'}</span><span className="rounded bg-sky-600 px-1 text-white">BOOKED</span><span className="rounded bg-amber-500 px-1 text-white">PAYING</span><span>= guest is paying now (held {HOLD_MINUTES} min)</span><span>grey box = closed</span>
+          <span><b className="text-emerald-700">₹ green</b> = your price for that night</span><span>grey ₹ = normal price{data?.basePrice != null ? ` (₹${data.basePrice.toLocaleString('en-IN')})` : ' (not set!)'}</span><span className="rounded bg-sky-600 px-1 text-white">BOOKED</span><span className="rounded bg-amber-500 px-1 text-white">PAYING</span><span>= guest is paying now (held {HOLD_MINUTES} min)</span><span>grey box = closed</span><span className="rounded bg-rose-500 px-1 text-white">AIRBNB</span><span>= booked on Airbnb (synced)</span>
         </div>
         <div className="mt-5 border-t border-zinc-200 pt-4 dark:border-zinc-800" data-testid="month-bookings">
           <p className="mb-2 text-sm font-medium">Bookings in these two months{data ? ` — ${data.name}` : ''}</p>
@@ -141,6 +143,7 @@ export function RatesCalendar({ rooms, initialRoom, today, childFreeAge }: { roo
         </div>
       </Card>
       {data && <RoomGuestsCard roomId={roomId} roomName={data.name} guests={data.guests} childFreeAge={childFreeAge} onSaved={load} />}
+      {data && <CalendarSyncCard roomId={roomId} roomName={data.name} sync={data.sync} onSaved={load} />}
       </div>
       <Card title={`Change ${sel.length || 'selected'} night${sel.length === 1 ? '' : 's'}`} className="h-fit 2xl:sticky 2xl:top-6">
         <p className="text-sm text-zinc-500">Click nights to select them. Shift + click selects a range. The date is the night that starts that day.</p>
